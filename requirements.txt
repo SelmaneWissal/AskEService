@@ -1,0 +1,4 @@
+-r requirements/base.txt
+-r requirements/rag.txt
+-r requirements/pipeline.txt
+-r requirements/frontend.txt

@@ -1,0 +1,47 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    app_name: str = "AskEService"
+    environment: str = "development"
+    log_level: str = "INFO"
+
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-2.5-flash"
+
+    embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    chroma_path: str = "./data/index/chroma"
+    chroma_collection: str = "askeservice_chunks"
+    top_k: int = 4
+
+    cors_origins: str = "http://localhost:8501"
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def gemini_configured(self) -> bool:
+        return bool(self.gemini_api_key)
+
+    @property
+    def chroma_index_exists(self) -> bool:
+        return Path(self.chroma_path).exists()
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

@@ -1,0 +1,47 @@
+# Secrets et configuration locale
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Cahier des charges (document interne, non publié)
+AskEService_Cahier_des_charges.pdf
+docs/cahier*.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Données locales (Data Lake et index vectoriel)
+data/raw/*
+!data/raw/.gitkeep
+data/clean/*
+!data/clean/.gitkeep
+data/chunks/*
+!data/chunks/.gitkeep
+data/index/*
+!data/index/.gitkeep
+
+# Airflow
+airflow.db
+airflow.cfg
+.airflow/
+logs/
+*.log
+
+# IDE et OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,5 @@
+pandas>=2.2
+beautifulsoup4>=4.12
+langdetect>=1.0.9
+pymupdf>=1.24
+python-dotenv>=1.0

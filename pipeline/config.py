@@ -1,0 +1,58 @@
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+
+def split_urls(value: str) -> list[str]:
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+@dataclass(frozen=True)
+class PipelineSettings:
+    data_dir: Path
+    scrape_urls: list[str] = field(default_factory=list)
+    user_agent: str = "AskEServiceBot/0.1"
+    delay_seconds: float = 1.5
+    timeout_seconds: float = 20.0
+    eservices_login_url: str = "https://ensah.ma/apps/eservices/public/loginAction.php"
+    eservices_username: str | None = None
+    eservices_password: str | None = None
+    eservices_session_cookie: str | None = None
+
+    @classmethod
+    def from_env(cls) -> "PipelineSettings":
+        load_dotenv()
+        return cls(
+            data_dir=Path(os.getenv("DATA_DIR", "./data")),
+            scrape_urls=split_urls(os.getenv("SCRAPE_URLS", "")),
+            user_agent=os.getenv("SCRAPE_USER_AGENT", "AskEServiceBot/0.1"),
+            delay_seconds=float(os.getenv("SCRAPE_DELAY_SECONDS", "1.5")),
+            timeout_seconds=float(os.getenv("SCRAPE_TIMEOUT_SECONDS", "20")),
+            eservices_login_url=os.getenv(
+                "ESERVICES_LOGIN_URL",
+                "https://ensah.ma/apps/eservices/public/loginAction.php",
+            ),
+            eservices_username=os.getenv("ESERVICES_USERNAME") or None,
+            eservices_password=os.getenv("ESERVICES_PASSWORD") or None,
+            eservices_session_cookie=os.getenv("ESERVICES_SESSION_COOKIE") or None,
+        )
+
+    @property
+    def has_eservices_credentials(self) -> bool:
+        if self.eservices_session_cookie:
+            return True
+        return bool(self.eservices_username and self.eservices_password)
+
+    @property
+    def raw_dir(self) -> Path:
+        return self.data_dir / "raw"
+
+    @property
+    def clean_dir(self) -> Path:
+        return self.data_dir / "clean"
+
+    @property
+    def chunks_dir(self) -> Path:
+        return self.data_dir / "chunks"
