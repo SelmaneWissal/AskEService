@@ -1,10 +1,11 @@
 """
 Module de nettoyage et de préparation du corpus — AskEService.
-Extrait le texte des documents PDF collectés, le nettoie et le fusionne
-avec les métadonnées extraites des pages HTML pour constituer un corpus
-propre prêt pour l'indexation RAG.
+Nettoie les pages HTML brutes, structure les annonces par lot (Batching LLM)
+et enregistre chaque avis structuré dans PostgreSQL avec le lien vers son PDF dans MinIO.
+Génère également les données nettoyées dans MinIO (askeservice-clean).
 """
 
+import contextlib
 import json
 import logging
 import re
@@ -121,7 +122,6 @@ def clean_notification_item(
     body_text = WHITESPACE_RE.sub(" ", item.get("body_text") or "").strip()
     source_url = item.get("news_url") or item.get("detail_url") or ""
 
-    # Extraction du texte des PDFs attachés
     pdf_texts = []
     attached_pdfs = item.get("attached_pdfs", [])
 
@@ -140,7 +140,6 @@ def clean_notification_item(
 
     combined_pdf_text = "\n\n".join(pdf_texts)
 
-    # Construction du document RAG structuré avec métadonnées contextuelles
     content_blocks = [
         f"Avis / Notification e-Services : {title}",
         f"Auteur / Expéditeur : {author}",
@@ -152,7 +151,6 @@ def clean_notification_item(
         content_blocks.append(f"Contenu officiel extrait des pièces jointes :\n{combined_pdf_text}")
 
     full_document_text = "\n\n".join(content_blocks)
-
     doc_id = f"notif_{abs(hash(title + date)) % 1000000:06d}"
 
     return {
@@ -175,10 +173,12 @@ def clean_notification_item(
 
 def clean_all(settings: PipelineSettings | None = None) -> list[str]:
     """
-    Point d'entrée de la tâche clean_pages du DAG :
-    1. Traite le catalogue des notifications et extrait le texte de tous les PDFs associés.
-    2. Nettoie les éventuelles pages HTML brutes isolées.
-    3. Produit le corpus propre consolidé (data/clean/corpus_rag.json).
+    Tâche principale de nettoyage et de structuration du Milestone 2 :
+    1. Récupère le catalogue d'annonces brutes depuis MinIO (ou local).
+    2. Identifie les nouveaux avis via PostgreSQL (mode incrémental).
+    3. Traite les annonces par lots (Batching de 15) avec structuration LLM (catégorie, filière, professeur...).
+    4. Persiste les données structurées dans PostgreSQL (table 'structured_notices').
+    5. Sauvegarde le catalogue propre structuré dans MinIO (askeservice-clean).
     """
     settings = settings or PipelineSettings.from_env()
     clean_dir = settings.clean_dir
@@ -188,67 +188,126 @@ def clean_all(settings: PipelineSettings | None = None) -> list[str]:
     clean_docs_dir.mkdir(parents=True, exist_ok=True)
     cleaned_files: list[str] = []
 
-    # 1. Vérification du fichier de métadonnées consolidé (issu du scraper)
-    metadata_candidates = [
-        raw_dir / "metadata_corpus_20pages.json",
-        clean_dir / "notifications.json",
-    ]
+    # 1. Initialisation de MinIO et PostgreSQL
+    from pipeline.storage.database import (
+        get_existing_structured_ids,
+        init_db,
+        upsert_structured_notices,
+    )
+    from pipeline.storage.minio_client import MinIODataLake
+    from pipeline.transform.llm_structurer import structure_notices_batch
 
+    lake = MinIODataLake(settings)
+    lake.ensure_buckets()
+
+    try:
+        init_db()
+    except Exception as exc:
+        logger.warning(
+            "Connexion PostgreSQL indisponible (continuation en mode MinIO pur) : %s", exc
+        )
+
+    # 2. Chargement du catalogue brut depuis MinIO ou copie locale
     corpus_items: list[dict[str, Any]] = []
-    for candidate in metadata_candidates:
-        if candidate.exists():
-            try:
-                corpus_items = json.loads(candidate.read_text(encoding="utf-8"))
-                logger.info(
-                    "Chargement des métadonnées depuis %s (%d éléments)",
-                    candidate,
-                    len(corpus_items),
-                )
-                break
-            except Exception as exc:
-                logger.warning("Erreur lecture %s : %s", candidate, exc)
+    with contextlib.suppress(Exception):
+        corpus_items = lake.get_json(lake.bucket_raw, "metadata_corpus_20pages.json") or []
 
-    cleaned_corpus: list[dict[str, Any]] = []
+    if not corpus_items:
+        local_candidate = raw_dir / "metadata_corpus_20pages.json"
+        if local_candidate.exists():
+            corpus_items = json.loads(local_candidate.read_text(encoding="utf-8"))
 
-    if corpus_items:
-        logger.info("Nettoyage et extraction PDF de %d avis...", len(corpus_items))
-        for item in corpus_items:
-            cleaned_record = clean_notification_item(item, raw_dir=raw_dir)
-            cleaned_corpus.append(cleaned_record)
+    if not corpus_items:
+        logger.warning("Aucun avis brut à traiter dans MinIO raw ou local.")
+        return cleaned_files
 
-            # Sauvegarde unitaire
-            single_path = clean_docs_dir / f"{cleaned_record['doc_id']}.json"
-            single_path.write_text(
-                json.dumps(cleaned_record, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-            cleaned_files.append(str(single_path))
+    logger.info("Total avis bruts récupérés : %d", len(corpus_items))
 
-        # Sauvegarde consolidée du corpus RAG
-        corpus_file = clean_dir / "corpus_rag.json"
-        corpus_file.write_text(
-            json.dumps(cleaned_corpus, ensure_ascii=False, indent=2),
+    # 3. Filtrage incrémental via PostgreSQL
+    existing_pg_ids = get_existing_structured_ids()
+    new_items = [
+        item
+        for item in corpus_items
+        if str(item.get("id_news") or abs(hash(item.get("title", ""))) % 100000)
+        not in existing_pg_ids
+    ]
+    logger.info(
+        "Filtrage incrémental PostgreSQL : %d nouveaux avis à structurer (%d déjà présents).",
+        len(new_items),
+        len(existing_pg_ids),
+    )
+
+    # 4. Traitement par lot (Batching de 15) avec structuration LLM
+    structured_results: list[dict[str, Any]] = []
+    batch_size = 15
+
+    for i in range(0, len(new_items), batch_size):
+        batch = new_items[i : i + batch_size]
+        logger.info(
+            "Traitement du lot %d/%d (%d annonces)...",
+            (i // batch_size) + 1,
+            (len(new_items) + batch_size - 1) // batch_size,
+            len(batch),
+        )
+        batch_structured = structure_notices_batch(batch)
+        structured_results.extend(batch_structured)
+
+        # Insertion progressive dans PostgreSQL
+        try:
+            upsert_structured_notices(batch_structured)
+        except Exception as exc:
+            logger.warning("Erreur lors de l'insertion PostgreSQL : %s", exc)
+
+    # 5. Sauvegarde consolidée dans MinIO askeservice-clean
+    existing_clean_catalog = lake.get_json(lake.bucket_clean, "structured_notices.json") or []
+    existing_keys = {item.get("id_news") for item in existing_clean_catalog}
+    all_clean_catalog = [
+        n for n in structured_results if n.get("id_news") not in existing_keys
+    ] + existing_clean_catalog
+
+    lake.put_json(lake.bucket_clean, "structured_notices.json", all_clean_catalog)
+    logger.info(
+        "Catalogue propre structuré synchronisé dans s3://%s/structured_notices.json (%d avis au total).",
+        lake.bucket_clean,
+        len(all_clean_catalog),
+    )
+
+    # Sauvegarde locale de compatibilité
+    clean_catalog_local = clean_dir / "structured_notices.json"
+    clean_catalog_local.write_text(
+        json.dumps(all_clean_catalog, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    cleaned_files.append(str(clean_catalog_local))
+
+    # Sauvegarde des fiches documentaires pour le chunker
+    for record in all_clean_catalog:
+        doc_file = clean_docs_dir / f"notice_{record['id_news']}.json"
+        doc_file.write_text(
+            json.dumps(
+                {
+                    "doc_id": f"notice_{record['id_news']}",
+                    "title": record.get("title", ""),
+                    "author": record.get("professor", ""),
+                    "date": record.get("publication_date", ""),
+                    "category": record.get("category", ""),
+                    "target_field": record.get("target_field", ""),
+                    "summary": record.get("summary", ""),
+                    "text": f"Titre: {record.get('title')}\nFilière: {record.get('target_field')}\nCatégorie: {record.get('category')}\nProfesseur: {record.get('professor')}\nDate: {record.get('publication_date')}\nRésumé: {record.get('summary')}",
+                    "has_pdf": record.get("has_pdf", False),
+                    "pdf_minio_key": record.get("pdf_minio_key"),
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
             encoding="utf-8",
         )
-        cleaned_files.append(str(corpus_file))
-        logger.info(
-            "Corpus RAG nettoyé généré : %s avec %d documents.",
-            corpus_file,
-            len(cleaned_corpus),
-        )
+        cleaned_files.append(str(doc_file))
 
-    # 2. Nettoyage des éventuels fichiers HTML bruts résiduels
-    raw_html_files = sorted(raw_dir.glob("*/*.html")) + sorted(raw_dir.glob("*.html"))
-    for html_file in raw_html_files:
-        if "notification" in html_file.name or "news" in html_file.name:
-            continue  # Déjà pris en compte par le corpus structuré
-        try:
-            target_path = clean_raw_file(html_file, settings)
-            cleaned_files.append(str(target_path))
-        except Exception as exc:
-            logger.warning("Erreur nettoyage fichier %s : %s", html_file, exc)
-
-    logger.info("Total des fichiers nettoyés produits : %d", len(cleaned_files))
+    logger.info(
+        "Nettoyage et structuration terminés : %d avis structurés dans PostgreSQL et MinIO.",
+        len(all_clean_catalog),
+    )
     return cleaned_files
 
 
