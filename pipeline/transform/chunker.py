@@ -1,7 +1,12 @@
+"""
+Module de découpage (Chunking) du corpus — AskEService.
+À implémenter dans le Milestone 3 : ingestion PDF (PyMuPDF / OCR),
+enrichissement avec les métadonnées PostgreSQL, puis chunking et embedding.
+"""
+
 import hashlib
-import json
 import logging
-from pathlib import Path
+from typing import Any
 
 from pipeline.config import PipelineSettings
 
@@ -16,6 +21,7 @@ def chunk_text(
     max_words: int = DEFAULT_MAX_WORDS,
     overlap_words: int = DEFAULT_OVERLAP_WORDS,
 ) -> list[str]:
+    """Découpe un texte en morceaux de max_words mots avec chevauchement overlap_words."""
     if max_words <= 0:
         raise ValueError("max_words doit être strictement positif")
     if overlap_words < 0 or overlap_words >= max_words:
@@ -38,10 +44,14 @@ def chunk_text(
 
 
 def build_chunks(
-    record: dict,
+    record: dict[str, Any],
     max_words: int = DEFAULT_MAX_WORDS,
     overlap_words: int = DEFAULT_OVERLAP_WORDS,
-) -> list[dict]:
+) -> list[dict[str, Any]]:
+    """
+    Transforme un document JSON en liste de chunks avec métadonnées traçables.
+    Utilisé par les tests unitaires et sera enrichi au Milestone 3.
+    """
     text = str(record.get("text") or "")
     url = str(record.get("source_url") or record.get("url") or "")
     doc_id = str(record.get("doc_id") or "")
@@ -56,7 +66,6 @@ def build_chunks(
                 "title": str(record.get("title") or ""),
                 "author": str(record.get("author") or ""),
                 "date": str(record.get("date") or ""),
-                "section": "",
                 "language": str(record.get("language") or "unknown"),
                 "collected_at": str(record.get("cleaned_at") or ""),
                 "content_hash": hashlib.sha256(piece.encode("utf-8")).hexdigest(),
@@ -66,27 +75,13 @@ def build_chunks(
     return chunks
 
 
-def chunk_clean_file(clean_path: Path, settings: PipelineSettings) -> Path:
-    record = json.loads(clean_path.read_text(encoding="utf-8"))
-    chunks = build_chunks(record)
-    target_dir = settings.chunks_dir / clean_path.parent.name
-    target_dir.mkdir(parents=True, exist_ok=True)
-    chunks_path = target_dir / f"{clean_path.stem}.json"
-    chunks_path.write_text(
-        json.dumps(chunks, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    return chunks_path
-
-
 def chunk_all(settings: PipelineSettings | None = None) -> list[str]:
-    settings = settings or PipelineSettings.from_env()
-    clean_files = sorted(settings.clean_dir.glob("*/*.json"))
-
-    if not clean_files:
-        logger.warning("Aucun fichier propre dans %s.", settings.clean_dir)
-        return []
-
-    chunked = [str(chunk_clean_file(path, settings)) for path in clean_files]
-    logger.info("%d fichier(s) découpé(s).", len(chunked))
-    return chunked
+    """
+    Tâche de chunking — À implémenter au Milestone 3.
+    Lira les notice_*.json depuis MinIO askeservice-clean/documents/,
+    ingérera les PDF (PyMuPDF / OCR selon routage),
+    enrichira chaque chunk avec les métadonnées PostgreSQL (category, target_field, professor…),
+    puis sauvegardera les chunks dans MinIO askeservice-chunks/.
+    """
+    logger.info("chunk_all() : implémentation prévue au Milestone 3 (PDF + embedding).")
+    return []

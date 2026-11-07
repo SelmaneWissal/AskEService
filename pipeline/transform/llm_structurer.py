@@ -165,7 +165,7 @@ def structure_notices_batch(
             logger.info("Envoi d'un lot de %d annonces au LLM Gemini...", len(batch))
 
             response = client.models.generate_content(
-                model="gemini-2.5-flash",
+                model="gemini-3.5-flash",
                 contents=prompt,
             )
 
