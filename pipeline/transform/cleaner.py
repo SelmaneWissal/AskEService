@@ -39,7 +39,7 @@ def detect_language(text: str) -> str:
         return "unknown"
 
     try:
-        from langdetect import LangDetectException, detect
+        from langdetect import detect
 
         return detect(text)
     except Exception:
@@ -199,7 +199,11 @@ def clean_all(settings: PipelineSettings | None = None) -> list[str]:
         if candidate.exists():
             try:
                 corpus_items = json.loads(candidate.read_text(encoding="utf-8"))
-                logger.info("Chargement des métadonnées depuis %s (%d éléments)", candidate, len(corpus_items))
+                logger.info(
+                    "Chargement des métadonnées depuis %s (%d éléments)",
+                    candidate,
+                    len(corpus_items),
+                )
                 break
             except Exception as exc:
                 logger.warning("Erreur lecture %s : %s", candidate, exc)

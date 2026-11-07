@@ -23,9 +23,7 @@ from pipeline.config import PipelineSettings
 
 logger = logging.getLogger(__name__)
 
-NOTIFICATIONS_BASE_URL = (
-    "https://ensah.ma/apps/eservices/internal/members/common/notifications.php"
-)
+NOTIFICATIONS_BASE_URL = "https://ensah.ma/apps/eservices/internal/members/common/notifications.php"
 LOGIN_URL = "https://ensah.ma/apps/eservices/public/login.php"
 LOGIN_ACTION_URL = "https://ensah.ma/apps/eservices/public/loginAction.php"
 
@@ -392,9 +390,7 @@ def scrape(settings: PipelineSettings | None = None, max_pages: int | None = Non
     saved_files: list[str] = []
 
     # Compatibilité : si des URLs spécifiques ont été configurées dans settings.scrape_urls (ex. tests)
-    custom_urls = [
-        u for u in settings.scrape_urls if "notifications" not in u.lower()
-    ]
+    custom_urls = [u for u in settings.scrape_urls if "notifications" not in u.lower()]
     if custom_urls:
         logger.info("Collecte personnalisée demandée pour %d URL(s).", len(custom_urls))
         session = build_session(settings)
@@ -455,7 +451,9 @@ def scrape(settings: PipelineSettings | None = None, max_pages: int | None = Non
                 page_file.write_text(html_content, encoding="utf-8")
                 saved_files.append(str(page_file))
             else:
-                logger.warning("Échec d'accès à la page %d (statut HTTP %s)", page_num, resp.status_code)
+                logger.warning(
+                    "Échec d'accès à la page %d (statut HTTP %s)", page_num, resp.status_code
+                )
         except requests.RequestException as exc:
             logger.error("Erreur réseau page %d : %s", page_num, exc)
 
@@ -497,7 +495,11 @@ def scrape(settings: PipelineSettings | None = None, max_pages: int | None = Non
     # Fusion avec le catalogue existant dans MinIO pour conserver l'historique
     existing_catalog = lake.get_json(lake.bucket_raw, "metadata_corpus_20pages.json") or []
     existing_ids = {item.get("id_news") or item.get("detail_url") for item in existing_catalog}
-    new_entries = [n for n in all_notifications if (n.get("id_news") or n.get("detail_url")) not in existing_ids]
+    new_entries = [
+        n
+        for n in all_notifications
+        if (n.get("id_news") or n.get("detail_url")) not in existing_ids
+    ]
     merged_catalog = new_entries + existing_catalog
 
     # Sauvegarde du catalogue consolidé fusionné
@@ -524,7 +526,10 @@ def scrape(settings: PipelineSettings | None = None, max_pages: int | None = Non
 
     # Synchronisation des données brutes (HTML + PDF + Métadonnées) dans MinIO Data Lake (askeservice-raw)
     try:
-        logger.info("Synchronisation des nouvelles données brutes vers MinIO Data Lake (s3://%s)...", lake.bucket_raw)
+        logger.info(
+            "Synchronisation des nouvelles données brutes vers MinIO Data Lake (s3://%s)...",
+            lake.bucket_raw,
+        )
 
         if raw_meta_file.exists():
             lake.upload_file(lake.bucket_raw, "metadata_corpus_20pages.json", raw_meta_file)
@@ -567,7 +572,10 @@ def cleanup_local_raw(raw_dir: Path) -> int:
             except Exception as exc:
                 logger.warning("Impossible de supprimer %s : %s", file_path, exc)
 
-    logger.info("Nettoyage local data/raw/ terminé : %d fichier(s) temporaire(s) supprimé(s).", deleted_count)
+    logger.info(
+        "Nettoyage local data/raw/ terminé : %d fichier(s) temporaire(s) supprimé(s).",
+        deleted_count,
+    )
     return deleted_count
 
 

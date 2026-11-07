@@ -1,5 +1,4 @@
 import logging
-
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -20,8 +19,9 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     """Initialisation au démarrage : création des buckets MinIO."""
     try:
-        from pipeline.storage.minio_client import MinIODataLake
         from pipeline.config import PipelineSettings
+        from pipeline.storage.minio_client import MinIODataLake
+
         lake = MinIODataLake(PipelineSettings.from_env())
         lake.ensure_buckets()
         logger.info("Buckets MinIO vérifiés/créés avec succès.")

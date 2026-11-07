@@ -11,7 +11,7 @@ import logging
 import re
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any
 
 import boto3
 import botocore.auth
@@ -24,7 +24,9 @@ from pipeline.config import PipelineSettings
 logger = logging.getLogger(__name__)
 
 # Gestion globale robuste du décalage d'horloge pour botocore/MinIO (WSL/Docker skew)
-_ORIG_BOTO_DATETIME = getattr(botocore.auth, "_orig_get_current_datetime", botocore.auth.get_current_datetime)
+_ORIG_BOTO_DATETIME = getattr(
+    botocore.auth, "_orig_get_current_datetime", botocore.auth.get_current_datetime
+)
 botocore.auth._orig_get_current_datetime = _ORIG_BOTO_DATETIME
 _GLOBAL_SKEW = datetime.timedelta(seconds=0)
 
@@ -48,22 +50,19 @@ def _sync_clock_skew(endpoint_url: str) -> None:
         date_header = resp.headers.get("Date")
         if date_header:
             server_time = parsedate_to_datetime(date_header)
-            local_utc = datetime.datetime.now(datetime.timezone.utc)
+            local_utc = datetime.datetime.now(datetime.UTC)
             _GLOBAL_SKEW = server_time - local_utc
     except Exception:
         pass
 
 
 class MinIODataLake:
-    def __init__(self, settings: Optional[PipelineSettings] = None):
+    def __init__(self, settings: PipelineSettings | None = None):
         self.settings = settings or PipelineSettings.from_env()
 
         endpoint = self.settings.minio_endpoint
         protocol = "https" if self.settings.minio_secure else "http"
-        if not endpoint.startswith("http"):
-            endpoint_url = f"{protocol}://{endpoint}"
-        else:
-            endpoint_url = endpoint
+        endpoint_url = f"{protocol}://{endpoint}" if not endpoint.startswith("http") else endpoint
 
         _sync_clock_skew(endpoint_url)
 
@@ -135,7 +134,7 @@ class MinIODataLake:
             logger.error("Erreur put_json MinIO (s3://%s/%s) : %s", bucket, key, exc)
             return False
 
-    def get_json(self, bucket: str, key: str) -> Optional[Any]:
+    def get_json(self, bucket: str, key: str) -> Any | None:
         """Lit et désérialise un fichier JSON depuis MinIO."""
         try:
             response = self.s3_client.get_object(Bucket=bucket, Key=key)
@@ -145,7 +144,7 @@ class MinIODataLake:
             logger.error("Erreur get_json MinIO (s3://%s/%s) : %s", bucket, key, exc)
             return None
 
-    def list_keys(self, bucket: str, prefix: str = "") -> List[str]:
+    def list_keys(self, bucket: str, prefix: str = "") -> list[str]:
         """Liste les clés (fichiers) présentes dans un bucket donné."""
         try:
             paginator = self.s3_client.get_paginator("list_objects_v2")
@@ -174,4 +173,3 @@ class MinIODataLake:
             logger.warning("Erreur lors de la récupération des idNews MinIO : %s", exc)
 
         return known_ids
-
