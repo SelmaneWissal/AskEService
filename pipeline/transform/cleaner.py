@@ -6,12 +6,15 @@ Génère également les données nettoyées dans MinIO (askeservice-clean).
 """
 
 import contextlib
+import hashlib
 import json
 import logging
 import re
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 from bs4 import BeautifulSoup
 from pypdf import PdfReader
@@ -34,12 +37,42 @@ REMOVED_TAGS = (
 WHITESPACE_RE = re.compile(r"\s+")
 
 
+def extract_item_news_id(item: dict[str, Any]) -> str:
+    """Extrait de manière robuste et déterministe l'identifiant unique d'une annonce."""
+    if item.get("id_news"):
+        return str(item["id_news"])
+
+    news_url = item.get("news_url") or ""
+    if "idNews=" in news_url:
+        q = parse_qs(urlparse(news_url).query)
+        if q.get("idNews"):
+            return str(q["idNews"][0])
+
+    detail_url = item.get("detail_url") or ""
+    if "idNotif=" in detail_url:
+        q = parse_qs(urlparse(detail_url).query)
+        if q.get("idNotif"):
+            return f"notif_{q['idNotif'][0]}"
+
+    pdfs = item.get("attached_pdfs", [])
+    if pdfs and pdfs[0].get("filename"):
+        m = re.search(r"news_(\d+)_", pdfs[0]["filename"])
+        if m:
+            return m.group(1)
+
+    title = str(item.get("title") or "")
+    date_str = str(item.get("date") or "")
+    h = hashlib.md5((title + date_str).encode("utf-8")).hexdigest()
+    return f"notif_{h[:8]}"
+
+
 def detect_language(text: str) -> str:
     """Détecte la langue principale du texte (fr, ar, en, etc.)."""
     if len(text) < 20:
         return "unknown"
 
     try:
+        # pyrefly: ignore[missing-import]
         from langdetect import detect
 
         return detect(text)
@@ -223,14 +256,13 @@ def clean_all(settings: PipelineSettings | None = None) -> list[str]:
 
     logger.info("Total avis bruts récupérés : %d", len(corpus_items))
 
+    # Normalisation préalable des identifiants réels
+    for item in corpus_items:
+        item["id_news"] = extract_item_news_id(item)
+
     # 3. Filtrage incrémental via PostgreSQL
     existing_pg_ids = get_existing_structured_ids()
-    new_items = [
-        item
-        for item in corpus_items
-        if str(item.get("id_news") or abs(hash(item.get("title", ""))) % 100000)
-        not in existing_pg_ids
-    ]
+    new_items = [item for item in corpus_items if item["id_news"] not in existing_pg_ids]
     logger.info(
         "Filtrage incrémental PostgreSQL : %d nouveaux avis à structurer (%d déjà présents).",
         len(new_items),
@@ -257,6 +289,9 @@ def clean_all(settings: PipelineSettings | None = None) -> list[str]:
             upsert_structured_notices(batch_structured)
         except Exception as exc:
             logger.warning("Erreur lors de l'insertion PostgreSQL : %s", exc)
+
+        # Pause préventive pour respecter confortablement les quotas d'appels LLM (15 RPM)
+        time.sleep(3)
 
     # 5. Sauvegarde consolidée dans MinIO askeservice-clean
     existing_clean_catalog = lake.get_json(lake.bucket_clean, "structured_notices.json") or []

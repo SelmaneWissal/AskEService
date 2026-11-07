@@ -189,16 +189,31 @@ def structure_notices_batch(
                 for structured in parsed_list:
                     id_news = str(structured.get("id_news"))
                     raw = by_id.get(id_news, {})
+                    if not raw and id_news.startswith("notif_"):
+                        # Recherche souple par id si format préfixé
+                        raw = next(
+                            (v for k, v in by_id.items() if k in id_news or id_news in k), {}
+                        )
+
+                    if not raw and id_news.startswith("notif_"):
+                        # Recherche souple par id si format préfixé
+                        raw = next(
+                            (v for k, v in by_id.items() if k in id_news or id_news in k), {}
+                        )
+
                     pdf_att = (
                         raw.get("attached_pdfs", [None])[0] if raw.get("attached_pdfs") else None
                     )
                     pdf_filename = pdf_att.get("filename") if pdf_att else None
 
+                    # Préservation systématique du titre réel
+                    structured["title"] = raw.get("title") or structured.get("title") or ""
+                    structured["id_news"] = id_news
                     structured["has_pdf"] = bool(pdf_filename)
                     structured["pdf_filename"] = pdf_filename
                     structured["pdf_minio_key"] = f"pdfs/{pdf_filename}" if pdf_filename else None
                     structured["html_minio_key"] = f"html/news_{id_news}.html"
-                    if "publication_date" not in structured:
+                    if "publication_date" not in structured or not structured["publication_date"]:
                         structured["publication_date"] = raw.get("date", "")
                     if "module_or_subject" not in structured:
                         structured["module_or_subject"] = ""

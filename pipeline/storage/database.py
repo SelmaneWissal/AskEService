@@ -86,10 +86,30 @@ def get_engine():
 
 
 def init_db() -> None:
-    """Crée les tables de la base de données PostgreSQL si elles n'existent pas."""
+    """Crée les tables de la base de données PostgreSQL si elles n'existent pas et migre les colonnes."""
     try:
         engine = get_engine()
         Base.metadata.create_all(engine)
+        # Migrations légères de colonnes si la table existait déjà
+        with engine.connect() as conn:
+            from sqlalchemy import text
+
+            conn.execute(
+                text(
+                    "ALTER TABLE structured_notices ADD COLUMN IF NOT EXISTS module_or_subject VARCHAR(150) DEFAULT '';"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE structured_notices ADD COLUMN IF NOT EXISTS deadline VARCHAR(100) DEFAULT '';"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE structured_notices ADD COLUMN IF NOT EXISTS extra_info JSON DEFAULT '{}'::json;"
+                )
+            )
+            conn.commit()
         logger.info("Table PostgreSQL 'structured_notices' vérifiée/créée avec succès.")
     except Exception as exc:
         logger.error("Erreur lors de l'initialisation de PostgreSQL : %s", exc)
