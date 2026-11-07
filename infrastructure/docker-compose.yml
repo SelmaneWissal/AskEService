@@ -1,6 +1,25 @@
+
 name: askeservice
 
 services:
+  minio:
+    image: minio/minio:latest
+    container_name: askeservice-minio
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   backend:
     build:
       context: ..
@@ -11,10 +30,17 @@ services:
     environment:
       DATA_DIR: /app/data
       CHROMA_PATH: /app/data/index/chroma
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      MINIO_SECURE: "false"
     ports:
       - "8000:8000"
     volumes:
       - ../data:/app/data
+    depends_on:
+      minio:
+        condition: service_healthy
     healthcheck:
       test:
         - CMD
@@ -54,6 +80,10 @@ services:
       AIRFLOW__WEBSERVER__WEB_SERVER_PORT: "8080"
       DATA_DIR: /opt/airflow/project/data
       PYTHONPATH: /opt/airflow/project
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      MINIO_SECURE: "false"
     ports:
       - "8080:8080"
     volumes:
@@ -61,7 +91,11 @@ services:
       - ../pipeline:/opt/airflow/project/pipeline:ro
       - ../data:/opt/airflow/project/data
       - airflow_home:/opt/airflow
+    depends_on:
+      minio:
+        condition: service_healthy
     command: standalone
 
 volumes:
   airflow_home:
+  minio_data:

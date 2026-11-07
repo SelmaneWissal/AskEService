@@ -43,8 +43,9 @@ def build_chunks(
     overlap_words: int = DEFAULT_OVERLAP_WORDS,
 ) -> list[dict]:
     text = str(record.get("text") or "")
-    url = str(record.get("url") or "")
-    base_id = hashlib.sha256(url.encode("utf-8")).hexdigest()[:12] if url else "source"
+    url = str(record.get("source_url") or record.get("url") or "")
+    doc_id = str(record.get("doc_id") or "")
+    base_id = doc_id or (hashlib.sha256(url.encode("utf-8")).hexdigest()[:12] if url else "source")
 
     chunks = []
     for index, piece in enumerate(chunk_text(text, max_words, overlap_words)):
@@ -53,6 +54,8 @@ def build_chunks(
                 "chunk_id": f"{base_id}_{index:03d}",
                 "source_url": url,
                 "title": str(record.get("title") or ""),
+                "author": str(record.get("author") or ""),
+                "date": str(record.get("date") or ""),
                 "section": "",
                 "language": str(record.get("language") or "unknown"),
                 "collected_at": str(record.get("cleaned_at") or ""),
