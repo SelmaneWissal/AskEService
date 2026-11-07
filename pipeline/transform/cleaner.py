@@ -292,8 +292,21 @@ def clean_all(settings: PipelineSettings | None = None) -> list[str]:
                     "date": record.get("publication_date", ""),
                     "category": record.get("category", ""),
                     "target_field": record.get("target_field", ""),
+                    "module_or_subject": record.get("module_or_subject", ""),
+                    "event_date": record.get("event_date", ""),
+                    "deadline": record.get("deadline", ""),
                     "summary": record.get("summary", ""),
-                    "text": f"Titre: {record.get('title')}\nFilière: {record.get('target_field')}\nCatégorie: {record.get('category')}\nProfesseur: {record.get('professor')}\nDate: {record.get('publication_date')}\nRésumé: {record.get('summary')}",
+                    "extra_info": record.get("extra_info", {}),
+                    "text": (
+                        f"Titre: {record.get('title')}\n"
+                        f"Filière: {record.get('target_field')}\n"
+                        f"Catégorie: {record.get('category')}\n"
+                        f"Module: {record.get('module_or_subject')}\n"
+                        f"Professeur: {record.get('professor')}\n"
+                        f"Date publication: {record.get('publication_date')}\n"
+                        f"Date événement: {record.get('event_date')}\n"
+                        f"Résumé: {record.get('summary')}"
+                    ),
                     "has_pdf": record.get("has_pdf", False),
                     "pdf_minio_key": record.get("pdf_minio_key"),
                 },

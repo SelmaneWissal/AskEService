@@ -104,10 +104,13 @@ def heuristic_extract_notice(raw_item: dict[str, Any]) -> dict[str, Any]:
         "title": title,
         "category": category,
         "target_field": target_field,
+        "module_or_subject": "",
         "professor": professor,
         "publication_date": raw_item.get("date") or "",
         "event_date": event_date,
+        "deadline": "",
         "summary": summary,
+        "extra_info": {},
         "has_pdf": bool(pdf_filename),
         "pdf_filename": pdf_filename,
         "pdf_minio_key": f"pdfs/{pdf_filename}" if pdf_filename else None,
@@ -128,15 +131,18 @@ def format_batch_prompt(batch: list[dict[str, Any]]) -> str:
         )
 
     prompt = (
-        "Tu es un assistant expert pour l'école d'ingénieurs ENSAH.\n"
+        "Tu es un assistant expert pour l'école d'ingénieurs ENSAH (École Nationale des Sciences Appliquées d'Al-Hoceima).\n"
         "Pour chaque avis ci-dessous, extrait les métadonnées de manière ultra-précise au format JSON strict.\n"
-        "Renvoie une liste JSON d'objets, avec pour chaque avis :\n"
+        "Renvoie une liste JSON d'objets, avec pour chaque avis exactement ces attributs pertinents :\n"
         "- id_news: chaîne (l'identifiant fourni)\n"
-        "- category: parmi ['Examen / Contrôle', 'Report d'évaluation', 'Emploi du temps', 'Rattrapage', 'Affichage des notes', 'Information générale']\n"
-        "- target_field: filière ciblée (ex: 'GEER1', 'GI2', 'TDIA3', 'CP1', ou 'Tous' si non spécifiée)\n"
-        "- professor: nom de l'enseignant ou du responsable émetteur\n"
-        "- event_date: date précise de l'examen, report ou réunion si mentionnée (sinon chaîne vide)\n"
-        "- summary: résumé synthétique en 1 à 2 phrases\n\n"
+        "- category: parmi ['Examen / Contrôle', 'Report d'évaluation', 'Emploi du temps', 'Rattrapage', 'Affichage des notes', 'Démarche administrative', 'Bourse / Stage / PFE', 'Information générale']\n"
+        "- target_field: filière ciblée (ex: 'GEER1', 'GI2', 'TDIA3', 'CP1', 'GM1', 'GC1', ou 'Tous' si générale)\n"
+        "- module_or_subject: nom exact du module, de la matière ou de l'élément concerné (ex: 'Diagnostic Energétique', 'Mécanique des fluides', sinon vide '')\n"
+        "- professor: nom de l'enseignant ou du responsable émetteur mentionné dans le texte (sinon vide '')\n"
+        "- event_date: date précise de l'événement (examen, contrôle, séance, réunion) sous format YYYY-MM-DD ou texte si mentionnée (sinon vide '')\n"
+        "- deadline: date limite de dépôt, candidature ou démarche si mentionnée (sinon vide '')\n"
+        "- summary: résumé synthétique clair et direct en 1 à 2 phrases pour l'étudiant\n"
+        '- extra_info: objet JSON libre {} contenant toute information supplémentaire utile détectée (ex: {"salle": "11", "heure": "15h00-17h00", "groupes": "G1 et G2", "lien": "..."})\n\n'
         "Voici les avis à analyser :\n"
         + "\n".join(items_text)
         + "\n\nRéponds UNIQUEMENT avec la liste JSON valide sans markdown additionnel :"
@@ -194,6 +200,14 @@ def structure_notices_batch(
                     structured["html_minio_key"] = f"html/news_{id_news}.html"
                     if "publication_date" not in structured:
                         structured["publication_date"] = raw.get("date", "")
+                    if "module_or_subject" not in structured:
+                        structured["module_or_subject"] = ""
+                    if "deadline" not in structured:
+                        structured["deadline"] = ""
+                    if "extra_info" not in structured or not isinstance(
+                        structured.get("extra_info"), dict
+                    ):
+                        structured["extra_info"] = {}
                     results.append(structured)
 
                 logger.info("Lot de %d annonces structuré avec succès par le LLM.", len(results))

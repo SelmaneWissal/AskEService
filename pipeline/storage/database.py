@@ -9,6 +9,7 @@ import os
 from typing import Any
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     Column,
     DateTime,
@@ -36,10 +37,13 @@ class StructuredNotice(Base):
     title = Column(Text, nullable=False)
     category = Column(String(100), default="Information")
     target_field = Column(String(100), default="Général")
+    module_or_subject = Column(String(150), default="")
     professor = Column(String(150), default="")
     publication_date = Column(String(100), default="")
     event_date = Column(String(200), default="")
+    deadline = Column(String(100), default="")
     summary = Column(Text, default="")
+    extra_info = Column(JSON, default=dict)
     has_pdf = Column(Boolean, default=False)
     pdf_filename = Column(String(255), nullable=True)
     pdf_minio_key = Column(String(255), nullable=True)
@@ -53,10 +57,13 @@ class StructuredNotice(Base):
             "title": self.title,
             "category": self.category,
             "target_field": self.target_field,
+            "module_or_subject": self.module_or_subject,
             "professor": self.professor,
             "publication_date": self.publication_date,
             "event_date": self.event_date,
+            "deadline": self.deadline,
             "summary": self.summary,
+            "extra_info": self.extra_info,
             "has_pdf": self.has_pdf,
             "pdf_filename": self.pdf_filename,
             "pdf_minio_key": self.pdf_minio_key,
@@ -122,10 +129,13 @@ def upsert_structured_notices(notices: list[dict[str, Any]]) -> int:
                 title=n.get("title") or "",
                 category=n.get("category") or "Information",
                 target_field=n.get("target_field") or "Général",
+                module_or_subject=n.get("module_or_subject") or "",
                 professor=n.get("professor") or "",
                 publication_date=n.get("publication_date") or "",
                 event_date=n.get("event_date") or "",
+                deadline=n.get("deadline") or "",
                 summary=n.get("summary") or "",
+                extra_info=n.get("extra_info") if isinstance(n.get("extra_info"), dict) else {},
                 has_pdf=bool(n.get("has_pdf")),
                 pdf_filename=n.get("pdf_filename"),
                 pdf_minio_key=n.get("pdf_minio_key"),
@@ -139,10 +149,13 @@ def upsert_structured_notices(notices: list[dict[str, Any]]) -> int:
                     "title": stmt.excluded.title,
                     "category": stmt.excluded.category,
                     "target_field": stmt.excluded.target_field,
+                    "module_or_subject": stmt.excluded.module_or_subject,
                     "professor": stmt.excluded.professor,
                     "publication_date": stmt.excluded.publication_date,
                     "event_date": stmt.excluded.event_date,
+                    "deadline": stmt.excluded.deadline,
                     "summary": stmt.excluded.summary,
+                    "extra_info": stmt.excluded.extra_info,
                     "has_pdf": stmt.excluded.has_pdf,
                     "pdf_filename": stmt.excluded.pdf_filename,
                     "pdf_minio_key": stmt.excluded.pdf_minio_key,
