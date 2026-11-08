@@ -26,6 +26,15 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:8501"
 
+    # Configuration MinIO Data Lake (S3 Compatible)
+    minio_endpoint: str = "localhost:9000"
+    minio_access_key: str = "minioadmin"
+    minio_secret_key: str = "minioadmin"
+    minio_secure: bool = False
+    minio_bucket_raw: str = "askeservice-raw"
+    minio_bucket_clean: str = "askeservice-clean"
+    minio_bucket_chunks: str = "askeservice-chunks"
+
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]

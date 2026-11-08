@@ -1,4 +1,5 @@
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,10 +12,29 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Initialisation au démarrage : création des buckets MinIO."""
+    try:
+        from pipeline.config import PipelineSettings
+        from pipeline.storage.minio_client import MinIODataLake
+
+        lake = MinIODataLake(PipelineSettings.from_env())
+        lake.ensure_buckets()
+        logger.info("Buckets MinIO vérifiés/créés avec succès.")
+    except Exception as exc:
+        logger.warning("MinIO non disponible au démarrage : %s", exc)
+    yield
+
+
 app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
     description="API RAG pour l'assistant conversationnel des e-services.",
+    lifespan=lifespan,
 )
 
 app.add_middleware(

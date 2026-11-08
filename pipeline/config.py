@@ -16,10 +16,20 @@ class PipelineSettings:
     user_agent: str = "AskEServiceBot/0.1"
     delay_seconds: float = 1.5
     timeout_seconds: float = 20.0
+    scrape_max_pages: int = 20
     eservices_login_url: str = "https://ensah.ma/apps/eservices/public/loginAction.php"
     eservices_username: str | None = None
     eservices_password: str | None = None
     eservices_session_cookie: str | None = None
+
+    # Configuration MinIO Data Lake (S3 Compatible)
+    minio_endpoint: str = "localhost:9000"
+    minio_access_key: str = "minioadmin"
+    minio_secret_key: str = "minioadmin"
+    minio_secure: bool = False
+    minio_bucket_raw: str = "askeservice-raw"
+    minio_bucket_clean: str = "askeservice-clean"
+    minio_bucket_chunks: str = "askeservice-chunks"
 
     @classmethod
     def from_env(cls) -> "PipelineSettings":
@@ -30,6 +40,7 @@ class PipelineSettings:
             user_agent=os.getenv("SCRAPE_USER_AGENT", "AskEServiceBot/0.1"),
             delay_seconds=float(os.getenv("SCRAPE_DELAY_SECONDS", "1.5")),
             timeout_seconds=float(os.getenv("SCRAPE_TIMEOUT_SECONDS", "20")),
+            scrape_max_pages=int(os.getenv("SCRAPE_MAX_PAGES", "20")),
             eservices_login_url=os.getenv(
                 "ESERVICES_LOGIN_URL",
                 "https://ensah.ma/apps/eservices/public/loginAction.php",
@@ -37,6 +48,13 @@ class PipelineSettings:
             eservices_username=os.getenv("ESERVICES_USERNAME") or None,
             eservices_password=os.getenv("ESERVICES_PASSWORD") or None,
             eservices_session_cookie=os.getenv("ESERVICES_SESSION_COOKIE") or None,
+            minio_endpoint=os.getenv("MINIO_ENDPOINT", "localhost:9000"),
+            minio_access_key=os.getenv("MINIO_ACCESS_KEY", "minioadmin"),
+            minio_secret_key=os.getenv("MINIO_SECRET_KEY", "minioadmin"),
+            minio_secure=os.getenv("MINIO_SECURE", "false").lower() in ("true", "1", "yes"),
+            minio_bucket_raw=os.getenv("MINIO_BUCKET_RAW", "askeservice-raw"),
+            minio_bucket_clean=os.getenv("MINIO_BUCKET_CLEAN", "askeservice-clean"),
+            minio_bucket_chunks=os.getenv("MINIO_BUCKET_CHUNKS", "askeservice-chunks"),
         )
 
     @property
