@@ -17,8 +17,8 @@ du cahier des charges : Recall@5 supérieur à 0,80 et au moins 80 % de réponse
 | Q08 | Comment s'inscrire en première année du cycle préparatoire ? | e-Inscription |
 | Q09 | Quelles étapes suivent les admis au CNC pour l'inscription ? | e-Inscription |
 | Q10 | Où trouver les formulaires de retrait de dossier ? | `https://ensah.ma/public/fichiers.php` |
-| Q11 | Quels documents sont nécessaires pour un retrait temporaire du dossier ? | `https://ensah.ma/files/Retrait_temporaire_dossier.pdf` |
-| Q12 | Quels documents sont nécessaires pour un retrait définitif du dossier ? | `https://ensah.ma/files/Retrait_definitif_dossier.pdf` |
+| Q11 | Quels documents sont nécessaires pour un retrait temporaire du dossier ? | Fichiers et formulaires (retrait temporaire) |
+| Q12 | Quels documents sont nécessaires pour un retrait définitif du dossier ? | Fichiers et formulaires (retrait définitif) |
 | Q13 | Où trouver la convention et la demande de stage ? | Fichiers et formulaires |
 
 ## Corpus interne
@@ -31,10 +31,53 @@ locaux du binôme.
 | Q14 | Quels cours sont disponibles pour l'étudiant connecté ? | `rechercheCours.php` | À compléter après inspection |
 | Q15 | Quelles ressources sont associées à un cours donné ? | `rechercheCours.php` | À compléter après inspection |
 
+## Corpus notifications (milestone 2)
+
+Le pipeline principal collecte les notifications e-Services (examens, emplois du temps,
+rattrapages, démarches). Après le scraping et l'indexation, compléter un jeu de 5 à 10
+questions réelles avec la source attendue, par exemple :
+
+| ID | Question | Source attendue |
+| --- | --- | --- |
+| QN01 | Quelles annonces concernent la filière GI2 ? | Notification e-Services |
+| QN02 | Quand a lieu le prochain examen annoncé ? | Notification e-Services |
+| QN03 | Quels documents sont joints à l'avis de rattrapage ? | PDF joint |
+| QN04 | Qui est le professeur responsable de l'annonce ? | Notification e-Services |
+
+Adapter ensuite `pipeline/evaluation/retrieval_eval.py` (liste `LEGACY_QUESTIONS`) ou
+fournir les questions au script.
+
 ## Protocole d'évaluation
 
-1. Exécuter le pipeline sur les pages publiques et, avec accord, sur la page interne.
-2. Poser chaque question à l'API et relever les sources renvoyées.
-3. Vérifier si la page attendue figure dans le top 5 (Recall@5).
+1. Exécuter le pipeline : `scrape_pages → init_database → clean_pages → chunk_text →
+   embed_and_index`, ou en local :
+
+   ```powershell
+   python -c "from pipeline.transform.chunker import chunk_all; print(chunk_all())"
+   python -c "from pipeline.indexing.indexer import embed_and_index; print(embed_and_index())"
+   ```
+
+2. Calculer le Recall@5 avec le script :
+
+   ```powershell
+   python -m pipeline.evaluation.retrieval_eval --top-k 5
+   ```
+
+   Ou depuis l'image backend, qui contient déjà ChromaDB et Sentence Transformers :
+
+   ```powershell
+   docker compose -f infrastructure/docker-compose.yml exec backend python -m pipeline.evaluation.retrieval_eval --top-k 5
+   ```
+
+3. Vérifier si la source attendue figure dans le top 5 (Recall@5).
 4. Noter chaque réponse : exacte, partielle, incorrecte ou « information non trouvée ».
 5. Consigner les limites : couverture du corpus, qualité du nettoyage, ambiguïtés.
+
+## Résultats mesurés
+
+| Date | Corpus | Recall@5 | Réponses acceptables | Remarques |
+| --- | --- | --- | --- | --- |
+| 2026-11-08 | Corpus local existant (3 pages, 4 chunks) | 1,00 (13/13) | Non mesurées | Top-k = 5 supérieur aux 4 chunks : tous les chunks sont retournés, résultat non discriminant |
+| À compléter | Notifications e-Services | À mesurer | À mesurer | Après scraping complet |
+
+Les valeurs sont des cibles de départ : les mesurer et expliquer les écarts.

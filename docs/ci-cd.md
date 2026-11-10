@@ -12,7 +12,9 @@ Deux jobs sont obligatoires :
 
 Une pull request ne peut être fusionnée que si les deux jobs sont verts et si le second
 membre a relu le code. Les tests simulent l'authentification e-Services : aucun identifiant
-réel, aucun appel réseau et aucune donnée interne ne sont utilisés en CI.
+réel, aucun appel réseau et aucune donnée interne ne sont utilisés en CI. ChromaDB est
+installé via `requirements/dev.txt`, mais aucun modèle d'embedding n'est téléchargé :
+les tests d'indexation injectent un encodeur factice.
 
 ## Règles Git
 
@@ -25,6 +27,7 @@ réel, aucun appel réseau et aucune donnée interne ne sont utilisés en CI.
 
 ## Déploiement continu
 
-Le déploiement sera ajouté après la décision d'hébergement de la fin de semaine 3
-(voir `docs/decisions.md`). Les secrets de déploiement seront stockés dans les secrets
-GitHub Actions, jamais dans le dépôt.
+Le déploiement sera ajouté après la mise en œuvre de l'hébergement retenu dans
+l'ADR-003 (Hugging Face Spaces, avec repli VM gratuite si les quotas sont insuffisants).
+Les secrets de déploiement seront stockés dans les secrets GitHub Actions, jamais dans
+le dépôt.

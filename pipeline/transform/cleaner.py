@@ -316,7 +316,13 @@ def clean_all(settings: PipelineSettings | None = None) -> list[str]:
     cleaned_files.append(str(clean_catalog_local))
 
     # Sauvegarde des fiches documentaires pour le chunker
+    raw_by_id = {str(item.get("id_news")): item for item in corpus_items if item.get("id_news")}
     for record in all_clean_catalog:
+        raw_item = raw_by_id.get(str(record.get("id_news")), {})
+        attached_pdfs = raw_item.get("attached_pdfs") or []
+        source_url = raw_item.get("news_url") or raw_item.get("detail_url") or ""
+        body_text = raw_item.get("body_text") or ""
+
         doc_file = clean_docs_dir / f"notice_{record['id_news']}.json"
         doc_file.write_text(
             json.dumps(
@@ -332,6 +338,10 @@ def clean_all(settings: PipelineSettings | None = None) -> list[str]:
                     "deadline": record.get("deadline", ""),
                     "summary": record.get("summary", ""),
                     "extra_info": record.get("extra_info", {}),
+                    "source_url": source_url,
+                    "body_text": body_text,
+                    "attached_pdfs": attached_pdfs,
+                    "cleaned_at": record.get("cleaned_at", ""),
                     "text": (
                         f"Titre: {record.get('title')}\n"
                         f"Filière: {record.get('target_field')}\n"
@@ -343,6 +353,7 @@ def clean_all(settings: PipelineSettings | None = None) -> list[str]:
                         f"Résumé: {record.get('summary')}"
                     ),
                     "has_pdf": record.get("has_pdf", False),
+                    "pdf_filename": record.get("pdf_filename"),
                     "pdf_minio_key": record.get("pdf_minio_key"),
                 },
                 ensure_ascii=False,

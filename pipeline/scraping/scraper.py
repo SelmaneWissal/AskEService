@@ -81,9 +81,9 @@ def build_session(settings: PipelineSettings) -> requests.Session:
             )
             if "error=" in resp.url or '<form id="login">' in resp.text:
                 raise PermissionError(
-                    f"Connexion e-Services échouée pour {username} (redirection : {resp.url})"
+                    "Connexion e-Services échouée (identifiants refusés ou session invalide)."
                 )
-            logger.info("Connexion e-Services réussie pour %s.", username)
+            logger.info("Connexion e-Services réussie.")
         except PermissionError:
             raise
         except requests.RequestException as exc:
@@ -123,7 +123,7 @@ def ensure_authenticated_session(
                 allow_redirects=True,
             )
             if "error=" not in resp.url and '<form id="login">' not in resp.text:
-                logger.info("Reconnexion réussie pour %s.", username)
+                logger.info("Reconnexion e-Services réussie.")
                 return True
         except requests.RequestException as exc:
             logger.error("Échec de la reconnexion automatique : %s", exc)

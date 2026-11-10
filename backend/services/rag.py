@@ -117,8 +117,13 @@ class RAGService:
             )
         return sources
 
+    def _is_relevant(self, chunk: RetrievedChunk) -> bool:
+        if chunk.score is None:
+            return True
+        return chunk.score >= self.settings.rag_min_score
+
     def ask(self, question: str, top_k: int | None = None) -> AskResponse:
-        chunks = self.retrieve(question, top_k)
+        chunks = [chunk for chunk in self.retrieve(question, top_k) if self._is_relevant(chunk)]
         if not chunks:
             return AskResponse(answer=NOT_FOUND_ANSWER, sources=[], found=False)
 

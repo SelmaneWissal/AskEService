@@ -23,11 +23,12 @@ from pipeline.config import PipelineSettings
 
 logger = logging.getLogger(__name__)
 
-# Gestion globale robuste du décalage d'horloge pour botocore/MinIO (WSL/Docker skew)
-_ORIG_BOTO_DATETIME = getattr(
-    botocore.auth, "_orig_get_current_datetime", botocore.auth.get_current_datetime
+# Gestion globale robuste du décalage d'horloge pour botocore/MinIO (WSL/Docker skew).
+# Les versions récentes de botocore exposent get_current_datetime ; les anciennes
+# (contraintes Airflow 2.10) ne l'ont pas, donc le correctif est optionnel.
+_ORIG_BOTO_DATETIME = getattr(botocore.auth, "_orig_get_current_datetime", None) or getattr(
+    botocore.auth, "get_current_datetime", None
 )
-botocore.auth._orig_get_current_datetime = _ORIG_BOTO_DATETIME
 _GLOBAL_SKEW = datetime.timedelta(seconds=0)
 
 
@@ -38,7 +39,9 @@ def _dynamic_get_current_datetime(remove_tzinfo=True):
     return now
 
 
-botocore.auth.get_current_datetime = _dynamic_get_current_datetime
+if _ORIG_BOTO_DATETIME is not None:
+    botocore.auth._orig_get_current_datetime = _ORIG_BOTO_DATETIME
+    botocore.auth.get_current_datetime = _dynamic_get_current_datetime
 
 
 def _sync_clock_skew(endpoint_url: str) -> None:
@@ -141,7 +144,9 @@ class MinIODataLake:
             content = response["Body"].read().decode("utf-8")
             return json.loads(content)
         except ClientError as exc:
-            logger.error("Erreur get_json MinIO (s3://%s/%s) : %s", bucket, key, exc)
+            code = str(exc.response.get("Error", {}).get("Code", ""))
+            log = logger.warning if code in {"NoSuchKey", "404"} else logger.error
+            log("Lecture JSON MinIO (s3://%s/%s) : %s", bucket, key, exc)
             return None
 
     def list_keys(self, bucket: str, prefix: str = "") -> list[str]:

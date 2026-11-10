@@ -31,6 +31,14 @@ class PipelineSettings:
     minio_bucket_clean: str = "askeservice-clean"
     minio_bucket_chunks: str = "askeservice-chunks"
 
+    # Configuration du chunking et de l'index vectoriel
+    embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    chroma_path: Path = Path("./data/index/chroma")
+    chroma_collection: str = "askeservice_chunks"
+    top_k: int = 4
+    chunk_max_words: int = 500
+    chunk_overlap_words: int = 80
+
     @classmethod
     def from_env(cls) -> "PipelineSettings":
         load_dotenv()
@@ -55,6 +63,15 @@ class PipelineSettings:
             minio_bucket_raw=os.getenv("MINIO_BUCKET_RAW", "askeservice-raw"),
             minio_bucket_clean=os.getenv("MINIO_BUCKET_CLEAN", "askeservice-clean"),
             minio_bucket_chunks=os.getenv("MINIO_BUCKET_CHUNKS", "askeservice-chunks"),
+            embedding_model=os.getenv(
+                "EMBEDDING_MODEL",
+                "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+            ),
+            chroma_path=Path(os.getenv("CHROMA_PATH", "./data/index/chroma")),
+            chroma_collection=os.getenv("CHROMA_COLLECTION", "askeservice_chunks"),
+            top_k=int(os.getenv("TOP_K", "4")),
+            chunk_max_words=int(os.getenv("CHUNK_MAX_WORDS", "500")),
+            chunk_overlap_words=int(os.getenv("CHUNK_OVERLAP_WORDS", "80")),
         )
 
     @property

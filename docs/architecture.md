@@ -4,33 +4,41 @@
 
 ```mermaid
 flowchart LR
-    A[E-service cible] --> B[Scraping<br/>requests + BeautifulSoup]
-    B --> C[(Data Lake local<br/>raw / clean / chunks)]
-    C --> D[Embeddings multilingues<br/>Sentence Transformers]
-    D --> E[(ChromaDB)]
-    E --> F[Backend FastAPI<br/>orchestration RAG]
-    F --> G[Interface Streamlit]
-    F --> H[API Gemini]
-    I[Apache Airflow] -. orchestration .-> B
-    I -. orchestration .-> C
-    I -. orchestration .-> D
+    A[E-service cible<br/>ENSAH e-Services] --> B[Scraping<br/>requests + BeautifulSoup]
+    B --> C[(MinIO raw<br/>HTML, PDF, catalogue)]
+    C --> D[Nettoyage + structuration LLM<br/>Gemini, batchs]
+    D --> E[(PostgreSQL<br/>structured_notices)]
+    D --> F[(MinIO clean<br/>fiches notice_*.json)]
+    F --> G[Chunking<br/>PyMuPDF + chevauchement]
+    G --> H[(MinIO chunks<br/>+ data/chunks)]
+    H --> I[Embeddings multilingues<br/>Sentence Transformers]
+    I --> J[(ChromaDB<br/>index cosine)]
+    J --> K[Backend FastAPI<br/>orchestration RAG]
+    K --> L[Interface Streamlit<br/>réponse + sources]
+    K --> M[API Gemini]
+    N[Apache Airflow] -. orchestration .-> B
+    N -. orchestration .-> D
+    N -. orchestration .-> G
+    N -. orchestration .-> I
 ```
 
-Le pipeline de données s'exécute en local. L'application d'inférence (FastAPI, Streamlit
-et index ChromaDB en lecture seule) est la partie destinée à l'hébergement, décidée en
-fin de semaine 3.
+Le pipeline de données s'exécute en local (Airflow, MinIO, PostgreSQL). L'application
+d'inférence (FastAPI, Streamlit et index ChromaDB en lecture seule) est la partie
+destinée à l'hébergement, choisie dans l'ADR-003.
 
 ## Composants
 
 | Composant | Rôle | Technologie |
 | --- | --- | --- |
-| Source | ENSAH e-Services : pages publiques et page interne de test | Une seule source en V1 |
-| Scraping | Collecte des pages en respectant `robots.txt` | `requests`, `BeautifulSoup`, session e-Services |
-| Data Lake | Couches `raw`, `clean`, `chunks` | Dossiers locaux, MinIO en option |
+| Source | Notifications e-Services, actualités et PDF joints | Une seule source en V1 |
+| Scraping | Collecte incrémentale, respect de `robots.txt` | `requests`, `BeautifulSoup`, session e-Services |
+| Data Lake | Couches `raw`, `clean`, `chunks` | MinIO (S3) + miroir local `data/` |
+| Métadonnées | Avis structurés (catégorie, filière, dates…) | PostgreSQL, SQLAlchemy |
+| Structuration | Extraction des métadonnées par lots | API Gemini + fallback heuristique |
 | Orchestration | Planification et enchaînement des tâches | Apache Airflow |
-| Transformation | Nettoyage, normalisation, découpage | pandas, spaCy |
-| Embeddings | Vectorisation des segments et des questions | Sentence Transformers (multilingue) |
-| Base vectorielle | Recherche des passages proches | ChromaDB |
+| Transformation | Nettoyage, PDF, découpage | pandas, PyMuPDF, pypdf |
+| Embeddings | Vectorisation des chunks et des questions | Sentence Transformers (multilingue) |
+| Base vectorielle | Recherche des passages proches | ChromaDB (cosine) |
 | Backend | Orchestration RAG, validation, erreurs | FastAPI |
 | Génération | Rédaction de la réponse à partir du contexte | API Gemini |
 | Interface | Chat et citation des sources | Streamlit |
@@ -39,28 +47,44 @@ fin de semaine 3.
 
 ## Data Lake
 
-| Couche | Contenu | Format |
+| Couche | Contenu | Emplacement |
 | --- | --- | --- |
-| `data/raw/` | Pages HTML collectées avec date et URL | HTML + métadonnées JSON |
-| `data/clean/` | Texte nettoyé (titre, URL, langue, date) | JSON |
-| `data/chunks/` | Segments avec métadonnées et empreinte | JSON |
-| `data/index/` | Index ChromaDB persistant | ChromaDB |
+| `raw/` | HTML bruts, PDF officiels, catalogue des annonces | MinIO `askeservice-raw` |
+| `clean/` | Avis structurés JSON et fiches `notice_*.json` | MinIO `askeservice-clean` |
+| `chunks/` | Segments avec métadonnées et empreinte | MinIO `askeservice-chunks` |
+| Index | Collection ChromaDB persistante | `data/index/chroma` |
 
-Les données et l'index sont hors Git.
+Les données et l'index sont hors Git. Le chunking et l'indexation fonctionnent aussi en
+repli sur les fichiers locaux (`data/clean/`, `data/chunks/`) lorsque MinIO est
+indisponible.
+
+## Pipeline Airflow
+
+```text
+scrape_pages → init_database → clean_pages → chunk_text → embed_and_index
+```
+
+1. `scrape_pages` : 20 pages de notifications, actualités, PDF ; synchronisation MinIO.
+2. `init_database` : création/migration de `structured_notices`.
+3. `clean_pages` : structuration LLM par lots, PostgreSQL + MinIO clean.
+4. `chunk_text` : enrichissement texte/PDF, chunks d'environ 500 mots avec un
+   chevauchement de 80 mots (paramétrable par `CHUNK_MAX_WORDS` et
+   `CHUNK_OVERLAP_WORDS`).
+5. `embed_and_index` : embeddings normalisés, `upsert` ChromaDB incrémental.
 
 ## Parcours d'une question
 
 1. L'utilisateur pose une question dans Streamlit.
 2. Le backend calcule l'embedding de la question avec le même modèle que l'index.
 3. ChromaDB renvoie les `top-k` segments les plus proches (3 à 5).
-4. Le backend construit un prompt strict contenant uniquement les extraits et la question.
-5. Gemini rédige la réponse à partir du contexte.
-6. Le backend renvoie la réponse et les sources (titre et URL).
-7. Si aucun extrait pertinent n'est trouvé, la réponse est
+4. Les chunks sous le seuil `RAG_MIN_SCORE` sont écartés.
+5. Le backend construit un prompt strict contenant uniquement les extraits et la question.
+6. Gemini rédige la réponse à partir du contexte.
+7. Le backend renvoie la réponse et les sources (titre et URL).
+8. Si aucun extrait pertinent n'est trouvé, la réponse est
    « Information non trouvée dans les sources disponibles. ».
 
 ## Environnements
 
 - Développement local : pipeline, backend, interface et index.
-- Hébergement : application d'inférence et index en lecture seule, après la décision de
-  la semaine 3.
+- Hébergement : application d'inférence et index en lecture seule (ADR-003).

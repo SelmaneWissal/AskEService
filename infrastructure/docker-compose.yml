@@ -47,6 +47,7 @@ services:
     environment:
       DATA_DIR: /app/data
       CHROMA_PATH: /app/data/index/chroma
+      PYTHONPATH: /app
       MINIO_ENDPOINT: minio:9000
       MINIO_ACCESS_KEY: minioadmin
       MINIO_SECRET_KEY: minioadmin
@@ -60,6 +61,8 @@ services:
       - "8000:8000"
     volumes:
       - ../data:/app/data
+      - ../backend:/app/backend:ro
+      - ../pipeline:/app/pipeline:ro
     depends_on:
       minio:
         condition: service_healthy
@@ -103,6 +106,7 @@ services:
       AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
       AIRFLOW__WEBSERVER__WEB_SERVER_PORT: "8080"
       DATA_DIR: /opt/airflow/project/data
+      CHROMA_PATH: /opt/airflow/project/data/index/chroma
       PYTHONPATH: /opt/airflow/project
       MINIO_ENDPOINT: minio:9000
       MINIO_ACCESS_KEY: minioadmin

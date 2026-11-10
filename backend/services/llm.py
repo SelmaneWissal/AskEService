@@ -10,7 +10,7 @@ class GeminiLLM:
     def __init__(
         self,
         api_key: str | None,
-        model: str = "gemini-2.5-flash",
+        model: str = "gemini-3.5-flash",
         temperature: float = 0.0,
         max_output_tokens: int = 1024,
     ) -> None:
