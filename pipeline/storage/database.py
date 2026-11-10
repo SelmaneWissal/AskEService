@@ -82,7 +82,7 @@ def get_db_url() -> str:
 
 
 def get_engine():
-    return create_engine(get_db_url(), pool_pre_ping=True)
+    return create_engine(get_db_url(), pool_pre_ping=True, future=True)
 
 
 def init_db() -> None:
@@ -120,7 +120,7 @@ def get_existing_structured_ids() -> set[str]:
     """Récupère l'ensemble des id_news déjà structurés dans PostgreSQL pour l'incrémentalité."""
     try:
         engine = get_engine()
-        session_factory = sessionmaker(bind=engine)
+        session_factory = sessionmaker(bind=engine, future=True)
         with session_factory() as session:
             rows = session.query(StructuredNotice.id_news).all()
             return {r[0] for r in rows if r[0]}
@@ -135,7 +135,7 @@ def upsert_structured_notices(notices: list[dict[str, Any]]) -> int:
         return 0
 
     engine = get_engine()
-    session_factory = sessionmaker(bind=engine)
+    session_factory = sessionmaker(bind=engine, future=True)
     saved_count = 0
 
     with session_factory() as session:

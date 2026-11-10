@@ -3,6 +3,7 @@ from datetime import datetime
 from airflow import DAG
 from airflow.operators.python import PythonOperator
 
+from pipeline.indexing.indexer import embed_and_index
 from pipeline.scraping.scraper import scrape
 from pipeline.storage.database import init_db
 from pipeline.transform.chunker import chunk_all
@@ -21,5 +22,6 @@ with DAG(
     init_database = PythonOperator(task_id="init_database", python_callable=init_db)
     clean_pages = PythonOperator(task_id="clean_pages", python_callable=clean_all)
     chunk_pages = PythonOperator(task_id="chunk_text", python_callable=chunk_all)
+    embed_pages = PythonOperator(task_id="embed_and_index", python_callable=embed_and_index)
 
-    scrape_pages >> init_database >> clean_pages >> chunk_pages
+    scrape_pages >> init_database >> clean_pages >> chunk_pages >> embed_pages

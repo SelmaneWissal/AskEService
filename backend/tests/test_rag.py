@@ -61,3 +61,23 @@ def test_ask_with_chunks_returns_deduplicated_sources(tmp_path: Path, monkeypatc
     assert len(response.sources) == 2
     assert response.sources[0].url == "https://example.ma/a"
     assert response.sources[1].url == "https://example.ma/b"
+
+
+def test_ask_ignores_chunks_below_relevance_threshold(tmp_path: Path, monkeypatch) -> None:
+    service = make_service(tmp_path)
+    chunks = [
+        RetrievedChunk(
+            chunk_id="a_000",
+            text="Extrait peu pertinent.",
+            title="Démarche A",
+            url="https://example.ma/a",
+            score=0.05,
+        )
+    ]
+    monkeypatch.setattr(service, "retrieve", lambda question, top_k=None: chunks)
+
+    response = service.ask("Question sans rapport ?")
+
+    assert response.found is False
+    assert response.sources == []
+    assert response.answer == NOT_FOUND_ANSWER

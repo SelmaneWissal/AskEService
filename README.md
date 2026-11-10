@@ -16,17 +16,39 @@ Projet Cloud / DevOps / MLOps — sujet n°1 « Leveraging LLMs in cloud ».
 - [x] Corpus de test initial : `docs/evaluation.md`
 - [x] Accès authentifié e-Services préparé (identifiants locaux uniquement)
 
+## Statut du milestone 2 (semaine 2)
+
+- [x] Scraping des notifications e-Services (20 pages, PDF joints, incrémental MinIO)
+- [x] Data Lake MinIO : `askeservice-raw`, `askeservice-clean`, `askeservice-chunks`
+- [x] Nettoyage et structuration LLM par lots (catégorie, filière, professeur, dates)
+- [x] Persistance PostgreSQL `structured_notices`
+- [x] DAG `scrape_pages → init_database → clean_pages → chunk_text`
+
+## Statut du milestone 3 (semaine 3)
+
+- [x] Découpage en chunks avec métadonnées (MinIO + fallback local, PDF via PyMuPDF)
+- [x] Embeddings multilingues Sentence Transformers
+- [x] Indexation ChromaDB (cosine, `upsert` incrémental par `content_hash`)
+- [x] Tâche Airflow `embed_and_index`
+- [x] Seuil de pertinence et citation des sources côté backend
+- [x] Script d'évaluation Recall@5 (`pipeline/evaluation/retrieval_eval.py`)
+- [x] Première mesure sur le corpus local : Recall@5 = 1,00 (résultat non discriminant, 4 chunks)
+- [x] Décision d'hébergement documentée (ADR-003)
+- [ ] Mesures d'évaluation sur le corpus complet (à exécuter après scraping)
+
 ## Architecture
 
 ```text
 E-service cible
       |
       v
-Scraping (requests + BeautifulSoup)        <- Airflow orchestre le pipeline local
+Scraping (requests + BeautifulSoup)            <- Airflow orchestre le pipeline local
       |
       v
-Data Lake local : data/raw -> data/clean -> data/chunks
-      |
+MinIO Data Lake : raw -> clean -> chunks       (+ miroir local data/)
+      |                         \
+      |                          v
+      |                   PostgreSQL structured_notices
       v
 Embeddings multilingues -> ChromaDB (index en lecture seule)
       |
@@ -41,8 +63,9 @@ Détails dans `docs/architecture.md`.
 
 ## Source de données : ENSAH e-Services
 
-- Pages publiques retenues pour la V1 et la démonstration : FAQ e-services,
-  fichiers et formulaires, e-Inscription.
+- Corpus principal : notifications e-Services (tableau d'affichage), actualités
+  associées et pièces jointes PDF.
+- Pages publiques de secours : FAQ e-services, fichiers et formulaires, e-Inscription.
 - Page interne `rechercheCours.php` : accessible uniquement avec un CNE/Code Massar.
   Elle est réservée aux tests du binôme, avec l'accord de l'établissement.
 - `robots.txt` consulté : aucune directive `Disallow`.
@@ -51,18 +74,43 @@ Détails dans `docs/architecture.md`.
 - Identifiants locaux : `ESERVICES_USERNAME`, `ESERVICES_PASSWORD` ou
   `ESERVICES_SESSION_COOKIE` dans `.env`. Ils ne doivent jamais être commités.
 
+### Tester le scraping avec vos identifiants
+
+1. Éditer `.env` (ignoré par Git) et renseigner `ESERVICES_USERNAME` et
+   `ESERVICES_PASSWORD` (CNE/Code Massar et mot de passe e-Services), ou coller le
+   cookie de session dans `ESERVICES_SESSION_COOKIE` (`PHPSESSID=...`).
+2. Laisser `SCRAPE_URLS=` vide pour activer le mode notifications, puis limiter le test :
+   `SCRAPE_MAX_PAGES=1`.
+3. Démarrer MinIO et PostgreSQL :
+
+   ```powershell
+   docker compose -f infrastructure/docker-compose.yml up -d minio postgres
+   ```
+
+4. Lancer un test sur une page :
+
+   ```powershell
+   python -c "from pipeline.config import PipelineSettings; from pipeline.scraping.scraper import scrape; print(scrape(PipelineSettings.from_env(), max_pages=1))"
+   ```
+
+Les données brutes sont visibles dans MinIO : http://localhost:9001
+(`minioadmin` / `minioadmin`), bucket `askeservice-raw`.
+
 ## Pile technique
 
-Python 3.11, Apache Airflow, pandas, spaCy, Sentence Transformers, ChromaDB, FastAPI,
-Streamlit, API Gemini, Docker, GitHub Actions, Ruff.
+Python 3.11, Apache Airflow, MinIO, PostgreSQL, Sentence Transformers, ChromaDB,
+FastAPI, Streamlit, API Gemini, Docker, GitHub Actions, Ruff.
 
 ## Structure du dépôt
 
 ```text
 askeservice/
-├── pipeline/            # Scraping, transformation, DAG Airflow
+├── pipeline/            # Scraping, transformation, indexation, DAG Airflow
 │   ├── dags/
+│   ├── evaluation/      # Évaluation Recall@5
+│   ├── indexing/        # Embeddings + ChromaDB
 │   ├── scraping/
+│   ├── storage/         # MinIO et PostgreSQL
 │   └── transform/
 ├── backend/             # API FastAPI
 │   ├── api/
@@ -71,7 +119,7 @@ askeservice/
 │   └── tests/
 ├── frontend/            # Interface Streamlit
 ├── infrastructure/      # Docker et Docker Compose
-├── data/                # raw / clean / chunks (hors Git)
+├── data/                # raw / clean / chunks / index (hors Git)
 ├── docs/                # Architecture, décisions, CI/CD
 ├── requirements/        # Dépendances par domaine
 ├── .github/workflows/   # CI GitHub Actions
@@ -108,6 +156,15 @@ Installation minimale pour le développement et les tests :
 pip install -r requirements/dev.txt -r requirements/pipeline.txt
 ```
 
+Pour construire l'index vectoriel et exécuter l'évaluation, ajouter les dépendances RAG
+(Chromadb et Sentence Transformers, donc PyTorch) :
+
+```powershell
+pip install -r requirements/rag.txt
+```
+
+L'image Docker Airflow installe déjà ces dépendances CPU.
+
 ## Lancer l'application
 
 Terminal 1, backend :
@@ -127,7 +184,7 @@ streamlit run frontend/app.py
 - Santé du service : http://localhost:8000/api/v1/health
 
 Sans index ChromaDB, l'API répond « Information non trouvée dans les sources
-disponibles. ». L'index est produit par le pipeline et l'étape RAG (semaine 3).
+disponibles. ». Construire l'index avec `chunk_all()` puis `embed_and_index()`.
 
 ## Docker
 
@@ -149,15 +206,24 @@ dans les logs du conteneur.
 
 Le DAG `askeservice_pipeline` enchaîne :
 
-1. `scrape_pages` : collecte les URLs de `SCRAPE_URLS` dans `data/raw/` en respectant
-   `robots.txt` et un délai entre requêtes ; les pages internes utilisent une session
-   e-Services si les identifiants locaux sont fournis ;
-2. `clean_pages` : supprime menus et scripts, normalise le texte et détecte la langue
-   dans `data/clean/` ;
-3. `chunk_text` : découpe en segments avec chevauchement et métadonnées dans
-   `data/chunks/`.
+1. `scrape_pages` : collecte les notifications e-Services, les actualités et les PDF
+   joints ; les données brutes sont synchronisées dans MinIO `askeservice-raw/` et un
+   index local de compatibilité est conservé dans `data/raw/` ;
+2. `init_database` : crée ou migre la table PostgreSQL `structured_notices` ;
+3. `clean_pages` : nettoie les annonces, les structure par lots avec Gemini (catégorie,
+   filière, professeur, dates, résumé), persiste dans PostgreSQL et MinIO
+   `askeservice-clean/` ;
+4. `chunk_text` : découpe les fiches propres en chunks avec chevauchement, enrichit le
+   texte avec le corps de l'annonce et les PDF (PyMuPDF), puis écrit dans MinIO
+   `askeservice-chunks/` ;
+5. `embed_and_index` : calcule les embeddings multilingues et met à jour ChromaDB
+   (`data/index/chroma`), sans réencoder les chunks inchangés.
 
-Les embeddings et l'indexation ChromaDB seront ajoutés à l'étape RAG (semaine 3).
+Prérequis du pipeline complet : MinIO et PostgreSQL démarrés.
+
+```powershell
+docker compose -f infrastructure/docker-compose.yml up -d minio postgres
+```
 
 Exécution manuelle d'une étape :
 
@@ -165,11 +231,35 @@ Exécution manuelle d'une étape :
 python -c "from pipeline.scraping.scraper import scrape; print(scrape())"
 python -c "from pipeline.transform.cleaner import clean_all; print(clean_all())"
 python -c "from pipeline.transform.chunker import chunk_all; print(chunk_all())"
+python -c "from pipeline.indexing.indexer import embed_and_index; print(embed_and_index())"
 ```
 
-Les pages publiques servent de corpus de secours et de démonstration. Les identifiants
-e-Services sont optionnels ; sans eux, les URLs internes sont ignorées avec un message
-d'erreur explicite.
+Sans MinIO ni corpus milestone 2, le chunking bascule sur les fiches locales existantes
+(`data/clean/`). Les identifiants e-Services sont optionnels ; sans eux, les pages
+internes sont ignorées avec un message explicite.
+
+### Exécuter une étape dans le conteneur Airflow
+
+```powershell
+docker compose -f infrastructure/docker-compose.yml --profile pipeline up -d --build
+docker compose -f infrastructure/docker-compose.yml --profile pipeline exec airflow `
+  airflow tasks test askeservice_pipeline init_database 2026-11-08
+docker compose -f infrastructure/docker-compose.yml --profile pipeline exec airflow `
+  airflow tasks test askeservice_pipeline chunk_text 2026-11-08
+docker compose -f infrastructure/docker-compose.yml --profile pipeline exec airflow `
+  airflow tasks test askeservice_pipeline embed_and_index 2026-11-08
+```
+
+Le premier `embed_and_index` télécharge le modèle Sentence Transformers (environ 470 Mo)
+dans le cache du conteneur. L'index persistant est écrit dans `data/index/chroma` sur
+l'hôte et partagé avec le backend.
+
+Pour l'évaluation Recall@5 depuis l'image backend :
+
+```powershell
+docker compose -f infrastructure/docker-compose.yml exec backend `
+  python -m pipeline.evaluation.retrieval_eval --top-k 5
+```
 
 ## Tests, lint et formatage
 
@@ -187,6 +277,19 @@ Pour corriger automatiquement le lint et le formatage :
 ruff check . --fix
 ruff format .
 ```
+
+## Évaluation
+
+Après construction de l'index (`chunk_all` puis `embed_and_index`), mesurer le Recall@5 :
+
+```powershell
+python -m pipeline.evaluation.retrieval_eval --top-k 5
+```
+
+Le script interroge ChromaDB avec le jeu de questions de `docs/evaluation.md` et affiche
+les sources retrouvées. L'objectif initial du cahier des charges est un Recall@5
+supérieur à 0,80 ; les résultats réels et les limites sont consignés dans
+`docs/evaluation.md`.
 
 ## CI/CD
 

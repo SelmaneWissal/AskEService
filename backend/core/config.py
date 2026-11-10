@@ -17,12 +17,13 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash"
 
     embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     chroma_path: str = "./data/index/chroma"
     chroma_collection: str = "askeservice_chunks"
     top_k: int = 4
+    rag_min_score: float = 0.2
 
     cors_origins: str = "http://localhost:8501"
 
