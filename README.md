@@ -1,6 +1,6 @@
 # AskEService
 
-Assistant conversationnel pour les e-services : collecte automatisée de pages, nettoyage,
+Assistant conversationnel pour e-service- portail numérique de ENSA-H destiné à faciliter les démarches et les services administratifs et pédagogiques des étudiants : collecte automatisée de pages, nettoyage,
 découpage, indexation vectorielle et réponses en langage naturel avec citation des sources.
 
 Projet Cloud / DevOps / MLOps — sujet n°1 « Leveraging LLMs in cloud ».
