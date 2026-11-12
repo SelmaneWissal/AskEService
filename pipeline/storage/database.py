@@ -129,6 +129,19 @@ def get_existing_structured_ids() -> set[str]:
         return set()
 
 
+def get_all_structured_notices() -> list[dict[str, Any]]:
+    """Récupère l'ensemble des avis structurés depuis PostgreSQL (source de vérité dédoublonnée)."""
+    try:
+        engine = get_engine()
+        session_factory = sessionmaker(bind=engine)
+        with session_factory() as session:
+            rows = session.query(StructuredNotice).order_by(StructuredNotice.id.desc()).all()
+            return [r.to_dict() for r in rows]
+    except Exception as exc:
+        logger.warning("Impossible de lire les avis structurés depuis PostgreSQL : %s", exc)
+        return []
+
+
 def upsert_structured_notices(notices: list[dict[str, Any]]) -> int:
     """Insère ou met à jour un lot d'avis structurés dans PostgreSQL."""
     if not notices:
