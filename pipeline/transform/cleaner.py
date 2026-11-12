@@ -223,6 +223,7 @@ def clean_all(settings: PipelineSettings | None = None) -> list[str]:
 
     # 1. Initialisation de MinIO et PostgreSQL
     from pipeline.storage.database import (
+        get_all_structured_notices,
         get_existing_structured_ids,
         init_db,
         upsert_structured_notices,
@@ -294,11 +295,14 @@ def clean_all(settings: PipelineSettings | None = None) -> list[str]:
         time.sleep(3)
 
     # 5. Sauvegarde consolidée dans MinIO askeservice-clean
-    existing_clean_catalog = lake.get_json(lake.bucket_clean, "structured_notices.json") or []
-    existing_keys = {item.get("id_news") for item in existing_clean_catalog}
-    all_clean_catalog = [
-        n for n in structured_results if n.get("id_news") not in existing_keys
-    ] + existing_clean_catalog
+    # Synchronisation directe depuis PostgreSQL (source de vérité relationnelle et dédoublonnée)
+    all_clean_catalog = get_all_structured_notices()
+    if not all_clean_catalog:
+        existing_clean_catalog = lake.get_json(lake.bucket_clean, "structured_notices.json") or []
+        existing_keys = {item.get("id_news") for item in existing_clean_catalog}
+        all_clean_catalog = [
+            n for n in structured_results if n.get("id_news") not in existing_keys
+        ] + existing_clean_catalog
 
     lake.put_json(lake.bucket_clean, "structured_notices.json", all_clean_catalog)
     logger.info(
