@@ -1,4 +1,5 @@
 chromadb>=0.5
 sentence-transformers>=3.3
+rank-bm25>=0.2.2
 # Compatibilité avec botocore (MinIO) qui exige python-dateutil<3
 python-dateutil<3

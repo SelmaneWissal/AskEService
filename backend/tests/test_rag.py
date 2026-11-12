@@ -81,3 +81,26 @@ def test_ask_ignores_chunks_below_relevance_threshold(tmp_path: Path, monkeypatc
     assert response.found is False
     assert response.sources == []
     assert response.answer == NOT_FOUND_ANSWER
+
+
+def test_detect_metadata_filters() -> None:
+    from backend.services.rag import detect_metadata_filters
+
+    # Test détection filières ENSAH
+    assert detect_metadata_filters("Quand aura lieu le contrôle pour GEER1 ?") == {
+        "target_field": "GEER1"
+    }
+    assert detect_metadata_filters("Planning des cours de GI2") == {"target_field": "GI2"}
+    assert detect_metadata_filters("Emploi du temps TDIA3") == {"target_field": "TDIA3"}
+
+    # Test détection catégories
+    assert detect_metadata_filters("Planning de la semaine prochaine") == {
+        "category": "Emploi du temps"
+    }
+    assert detect_metadata_filters("Quand est prévu le rattrapage ?") == {"category": "Rattrapage"}
+    assert detect_metadata_filters("Est-ce qu'il y a un report de séance ?") == {
+        "category": "Report d'évaluation"
+    }
+
+    # Test question neutre
+    assert detect_metadata_filters("Comment contacter l'administration ?") is None
