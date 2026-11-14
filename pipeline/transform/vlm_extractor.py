@@ -60,7 +60,7 @@ def transcribe_page_with_vlm(
     api_key: str | None = None,
     model: str = "gemini-3.5-flash",
 ) -> str:
-    """Transcrit une page scannée ou un tableau complexe via Gemini Vision (VLM)."""
+    """Transcrit une image scannée ou un tableau via Gemini Vision (VLM)."""
     key = api_key or os.getenv("GEMINI_API_KEY")
     if not key or not key.strip() or len(key.strip()) < 10:
         logger.warning("Clé GEMINI_API_KEY absente : extraction VLM désactivée.")
@@ -79,12 +79,45 @@ def transcribe_page_with_vlm(
         )
         return (response.text or "").strip()
     except Exception as exc:
-        logger.warning("Erreur lors de l'appel Gemini VLM : %s", exc)
+        logger.warning("Erreur lors de l'appel Gemini VLM pour l'image : %s", exc)
+        return ""
+
+
+def transcribe_pdf_with_vlm(
+    pdf_bytes: bytes,
+    api_key: str | None = None,
+    model: str = "gemini-3.5-flash",
+) -> str:
+    """Transcrit l'intégralité d'un document PDF scanné via Gemini VLM en un seul appel multimodal.
+
+    Envoie le fichier PDF complet (application/pdf) directement à Gemini au lieu de découper
+    page par page. Permet au VLM de préserver la continuité des tableaux multi-pages,
+    d'associer les en-têtes et signatures de fin, et d'optimiser les quotas et la latence.
+    """
+    key = api_key or os.getenv("GEMINI_API_KEY")
+    if not key or not key.strip() or len(key.strip()) < 10:
+        logger.warning("Clé GEMINI_API_KEY absente : extraction VLM désactivée.")
+        return ""
+
+    try:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=key.strip())
+        part = types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf")
+
+        response = client.models.generate_content(
+            model=model,
+            contents=[VLM_SYSTEM_PROMPT, part],
+        )
+        return (response.text or "").strip()
+    except Exception as exc:
+        logger.warning("Erreur lors de l'appel Gemini VLM pour le PDF complet : %s", exc)
         return ""
 
 
 def extract_pdf_with_intelligent_routing(
-    pdf_source: Path | str | bytes,
+    pdf_source: Path | str | bytes | io.BytesIO,
     min_chars_threshold: int = 40,
     api_key: str | None = None,
     model: str = "gemini-3.5-flash",
@@ -92,10 +125,12 @@ def extract_pdf_with_intelligent_routing(
 ) -> tuple[str, dict[str, Any]]:
     """Routage Intelligent vers OCR / VLM :
 
-    1. Pour chaque page, tente une extraction native rapide via PyMuPDF (fitz).
-    2. Si la page contient du texte sélectionnable (>= min_chars_threshold) -> Voie Rapide (texte natif).
-    3. Si la page est scannée ou une image (< min_chars_threshold) -> Voie VLM :
-       Conversion en image JPEG 150 DPI et transcription multimodale par Gemini Vision.
+    1. Inspecte le document via PyMuPDF pour détecter la présence de texte natif.
+    2. Si toutes les pages ont du texte sélectionnable (>= min_chars_threshold) :
+       -> Voie Rapide : Extraction locale native par PyMuPDF (0 appel API, instantané).
+    3. Si une ou plusieurs pages sont scannées (< min_chars_threshold) :
+       -> Voie VLM : Transmission du DOCUMENT PDF COMPLET en un seul appel à Gemini VLM
+          (application/pdf), garantissant la continuité des tableaux et la vision globale.
     """
     if fitz is None:
         logger.warning("PyMuPDF non installé, repli sur extraction minimale.")
@@ -108,54 +143,64 @@ def extract_pdf_with_intelligent_routing(
         path = Path(pdf_source)
         if not path.exists():
             return "", {"error": "file_not_found"}
-        doc = fitz.open(str(path))
+        stream_bytes = path.read_bytes()
+        doc = fitz.open(stream=stream_bytes, filetype="pdf")
 
     total_pages = len(doc)
-    native_count = 0
-    vlm_count = 0
-    pages_text: list[str] = []
+    native_pages_text: list[str] = []
+    scanned_pages = 0
 
     for idx, page in enumerate(doc, start=1):
         native_text = (page.get_text("text") or "").strip()
-
-        # Décision d'aiguillage
         if len(native_text) >= min_chars_threshold:
-            # Voie Rapide : Texte vectoriel natif présent
-            native_count += 1
-            pages_text.append(f"[Page {idx} (Texte natif)]\n{native_text}")
-        elif enable_vlm:
-            # Voie Spécialisée : Page scannée / image -> Routage vers Gemini VLM
-            logger.info(
-                "Page %d/%d : Scan/Tableau détecté (%d chars) -> Routage vers Gemini VLM...",
-                idx,
-                total_pages,
-                len(native_text),
-            )
-            img_bytes = render_page_to_jpeg(page, dpi=150)
-            vlm_text = transcribe_page_with_vlm(img_bytes, api_key=api_key, model=model)
-            if vlm_text:
-                vlm_count += 1
-                pages_text.append(f"[Page {idx} (Transcription VLM)]\n{vlm_text}")
-            elif native_text:
-                pages_text.append(f"[Page {idx}]\n{native_text}")
+            native_pages_text.append(f"[Page {idx} (Texte natif)]\n{native_text}")
         else:
+            scanned_pages += 1
             if native_text:
-                pages_text.append(f"[Page {idx}]\n{native_text}")
+                native_pages_text.append(f"[Page {idx}]\n{native_text}")
 
     doc.close()
-    combined_text = "\n\n".join(pages_text).strip()
 
+    native_count = total_pages - scanned_pages
+
+    # Si le document contient des scans et que le VLM est activé : envoi du PDF COMPLET en 1 appel
+    if scanned_pages > 0 and enable_vlm:
+        logger.info(
+            "Scan détecté (%d/%d page(s) scannée(s)) -> Envoi du document PDF COMPLET à Gemini VLM...",
+            scanned_pages,
+            total_pages,
+        )
+        vlm_text = transcribe_pdf_with_vlm(stream_bytes, api_key=api_key, model=model)
+        if vlm_text:
+            stats = {
+                "total_pages": total_pages,
+                "native_pages": native_count,
+                "scanned_pages": scanned_pages,
+                "vlm_pages": scanned_pages,
+                "routed_to_vlm": True,
+                "vlm_mode": "full_pdf",
+            }
+            logger.info(
+                "Extraction VLM plein PDF réussie pour %d pages (%d scannées)",
+                total_pages,
+                scanned_pages,
+            )
+            return vlm_text, stats
+
+    combined_text = "\n\n".join(native_pages_text).strip()
     stats = {
         "total_pages": total_pages,
         "native_pages": native_count,
-        "vlm_pages": vlm_count,
-        "routed_to_vlm": vlm_count > 0,
+        "scanned_pages": scanned_pages,
+        "vlm_pages": 0,
+        "routed_to_vlm": False,
+        "vlm_mode": "native",
     }
     logger.info(
-        "Extraction PDF terminée : %d pages (Natives: %d, VLM: %d)",
+        "Extraction PDF terminée : %d pages (Natives: %d, Scannées: %d)",
         total_pages,
         native_count,
-        vlm_count,
+        scanned_pages,
     )
     return combined_text, stats
 

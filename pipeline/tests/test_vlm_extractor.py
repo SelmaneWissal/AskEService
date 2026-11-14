@@ -16,6 +16,7 @@ from pipeline.transform.vlm_extractor import (
     chunk_markdown_table,
     extract_pdf_with_intelligent_routing,
     render_page_to_jpeg,
+    transcribe_pdf_with_vlm,
 )
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -92,8 +93,34 @@ class TestChunkMarkdownTable:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# render_page_to_jpeg
+# render_page_to_jpeg & transcribe_pdf_with_vlm
 # ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTranscribePdfWithVlm:
+    def test_missing_api_key_returns_empty(self) -> None:
+        """Sans clé API, retourne une chaîne vide sans erreur."""
+        with patch.dict("os.environ", {}, clear=True):
+            result = transcribe_pdf_with_vlm(b"%PDF-mock", api_key="")
+            assert result == ""
+
+    def test_successful_vlm_call(self) -> None:
+        """Simule un appel réussi à l'API Gemini avec le PDF complet."""
+        mock_response = MagicMock()
+        mock_response.text = "| Nom | Note |\n|---|---|\n| Ali | 18 |"
+
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
+
+        with (
+            patch("google.genai.Client", return_value=mock_client),
+            patch("google.genai.types.Part.from_bytes") as mock_part,
+        ):
+            mock_part.return_value = MagicMock()
+            result = transcribe_pdf_with_vlm(b"%PDF-mock", api_key="valid-test-key-12345")
+
+        assert result == mock_response.text
+        mock_client.models.generate_content.assert_called_once()
 
 
 class TestRenderPageToJpeg:
@@ -157,7 +184,7 @@ class TestIntelligentRouting:
 
         with (
             patch("pipeline.transform.vlm_extractor.fitz") as mock_fitz,
-            patch("pipeline.transform.vlm_extractor.transcribe_page_with_vlm") as mock_vlm,
+            patch("pipeline.transform.vlm_extractor.transcribe_pdf_with_vlm") as mock_vlm,
         ):
             mock_fitz.open.return_value = fake_doc
             _text, stats = extract_pdf_with_intelligent_routing(
@@ -172,25 +199,17 @@ class TestIntelligentRouting:
         assert stats["vlm_pages"] == 0
         assert not stats["routed_to_vlm"]
 
-    def test_calls_vlm_when_scan_detected(self) -> None:
-        """Quand le texte natif est insuffisant (< seuil), le VLM doit être appelé."""
+    def test_calls_vlm_full_pdf_when_scan_detected(self) -> None:
+        """Quand une page scannée est détectée, le VLM est appelé avec le PDF COMPLET."""
         scan_text = ""  # Page scannée : pas de texte natif
 
         fake_doc = _make_fake_fitz_doc([scan_text])
-
-        # render_page_to_jpeg retourne des bytes JPEG fictifs
-        fake_jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 100  # magic bytes JPEG
-
         vlm_response = "| Col A | Col B |\n|-------|-------|\n| val 1 | val 2 |"
 
         with (
             patch("pipeline.transform.vlm_extractor.fitz") as mock_fitz,
             patch(
-                "pipeline.transform.vlm_extractor.render_page_to_jpeg",
-                return_value=fake_jpeg,
-            ),
-            patch(
-                "pipeline.transform.vlm_extractor.transcribe_page_with_vlm",
+                "pipeline.transform.vlm_extractor.transcribe_pdf_with_vlm",
                 return_value=vlm_response,
             ) as mock_vlm,
         ):
@@ -202,10 +221,12 @@ class TestIntelligentRouting:
                 api_key="fake-key",
             )
 
-        mock_vlm.assert_called_once()
+        mock_vlm.assert_called_once_with(b"%PDF-mock", api_key="fake-key", model="gemini-3.5-flash")
         assert stats["vlm_pages"] == 1
+        assert stats["scanned_pages"] == 1
         assert stats["native_pages"] == 0
         assert stats["routed_to_vlm"]
+        assert stats["vlm_mode"] == "full_pdf"
         assert vlm_response in text
 
     def test_vlm_disabled_skips_vlm_call(self) -> None:
@@ -214,7 +235,7 @@ class TestIntelligentRouting:
 
         with (
             patch("pipeline.transform.vlm_extractor.fitz") as mock_fitz,
-            patch("pipeline.transform.vlm_extractor.transcribe_page_with_vlm") as mock_vlm,
+            patch("pipeline.transform.vlm_extractor.transcribe_pdf_with_vlm") as mock_vlm,
         ):
             mock_fitz.open.return_value = fake_doc
             _text, stats = extract_pdf_with_intelligent_routing(
@@ -225,34 +246,34 @@ class TestIntelligentRouting:
 
         mock_vlm.assert_not_called()
         assert stats["vlm_pages"] == 0
+        assert stats["scanned_pages"] == 1
+        assert not stats["routed_to_vlm"]
 
-    def test_mixed_pages_routing(self) -> None:
-        """Un PDF avec 1 page texte + 1 page scan → 1 native + 1 VLM."""
+    def test_mixed_pages_routes_full_pdf(self) -> None:
+        """Un PDF avec 1 page texte + 1 page scan → envoi du PDF entier au VLM pour conserver le contexte."""
         pages = ["A" * 200, ""]  # page texte + page scan
 
         fake_doc = _make_fake_fitz_doc(pages)
-        fake_jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 100
-        vlm_resp = "Contenu VLM page 2"
+        vlm_resp = "Contenu global extrait du PDF complet"
 
         with (
             patch("pipeline.transform.vlm_extractor.fitz") as mock_fitz,
             patch(
-                "pipeline.transform.vlm_extractor.render_page_to_jpeg",
-                return_value=fake_jpeg,
-            ),
-            patch(
-                "pipeline.transform.vlm_extractor.transcribe_page_with_vlm",
+                "pipeline.transform.vlm_extractor.transcribe_pdf_with_vlm",
                 return_value=vlm_resp,
-            ),
+            ) as mock_vlm,
         ):
             mock_fitz.open.return_value = fake_doc
-            _text, stats = extract_pdf_with_intelligent_routing(
+            text, stats = extract_pdf_with_intelligent_routing(
                 b"%PDF-mock",
                 min_chars_threshold=40,
                 enable_vlm=True,
                 api_key="fake-key",
             )
 
-        assert stats["native_pages"] == 1
-        assert stats["vlm_pages"] == 1
+        mock_vlm.assert_called_once()
+        assert stats["total_pages"] == 2
+        assert stats["scanned_pages"] == 1
         assert stats["routed_to_vlm"]
+        assert stats["vlm_mode"] == "full_pdf"
+        assert text == vlm_resp
