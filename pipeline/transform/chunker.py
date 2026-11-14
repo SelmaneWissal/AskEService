@@ -91,14 +91,45 @@ def build_chunks(
 
 
 def extract_pdf_text(pdf_path: Path) -> str:
-    """Extrait le texte d'un PDF avec PyMuPDF, puis pypdf en secours."""
+    """Extrait le texte d'un PDF avec routage intelligent (natif → VLM pour les scans).
+
+    Tente d'abord le routage intelligent via ``vlm_extractor`` (PyMuPDF natif pour
+    les pages texte, Gemini VLM pour les pages scannées / tableaux complexes).
+    En cas d'indisponibilité du VLM, retombe sur PyMuPDF seul puis pypdf.
+    """
     if not pdf_path.exists():
         return ""
 
+    # ── Routage intelligent (natif + VLM pour les scans) ──────────────────────
+    try:
+        from pipeline.transform.vlm_extractor import extract_pdf_with_intelligent_routing
+
+        text, stats = extract_pdf_with_intelligent_routing(
+            pdf_path,
+            min_chars_threshold=40,
+            enable_vlm=True,
+        )
+        if stats.get("routed_to_vlm"):
+            logger.info(
+                "Extraction VLM utilisée pour %s : %d page(s) VLM / %d page(s) native(s).",
+                pdf_path.name,
+                stats.get("vlm_pages", 0),
+                stats.get("native_pages", 0),
+            )
+        if text:
+            return text
+    except Exception as exc:
+        logger.warning(
+            "Routage VLM indisponible pour %s, fallback PyMuPDF/pypdf : %s",
+            pdf_path.name,
+            exc,
+        )
+
+    # ── Fallback 1 : PyMuPDF seul (sans VLM) ──────────────────────────────────
     try:
         import fitz
     except ImportError:
-        fitz = None
+        fitz = None  # type: ignore[assignment]
 
     if fitz is not None:
         try:
@@ -115,6 +146,7 @@ def extract_pdf_text(pdf_path: Path) -> str:
         except Exception as exc:
             logger.warning("Extraction PyMuPDF impossible pour %s : %s", pdf_path.name, exc)
 
+    # ── Fallback 2 : pypdf ─────────────────────────────────────────────────────
     try:
         from pypdf import PdfReader
     except ImportError:
