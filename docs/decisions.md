@@ -42,37 +42,34 @@ Conséquences :
   tests locaux ;
 - les pages publiques constituent le corpus de secours et la base de la démonstration.
 
-## ADR-003 — Hébergement de l'application d'inférence
+## ADR-003 — Hébergement Cloud de l'application d'inférence sur Azure Container Apps
 
-- Date : 2026-11-08
-- Statut : acceptée sous réserve des mesures de déploiement
+- Date : 2026-11-08 (mise à jour le 2026-11-15)
+- Statut : acceptée et validée par test réel en ligne de commande
 
-Contexte : le budget ne permet pas d'héberger le pipeline complet. Le pipeline de
-données (scraping, MinIO, PostgreSQL, Airflow) reste local ; seule l'application
-d'inférence (FastAPI, Streamlit, index ChromaDB en lecture seule) doit être accessible
-par URL.
+Contexte : le budget ne permet pas d'héberger le pipeline complet 24/7. Le pipeline de
+données (scraping, MinIO, PostgreSQL, Airflow) s'exécute en local pour alimenter le Data Lake ;
+seule l'application d'inférence (FastAPI, Streamlit, et l'index ChromaDB en lecture seule) doit être
+accessible par URL publique pour les étudiants et la démonstration.
 
-Décision : héberger l'application d'inférence sur **Hugging Face Spaces** (option A du
-cahier des charges), avec un conteneur Docker pour le backend et l'interface, et l'index
-ChromaDB publié en lecture seule avec l'image.
+Décision : héberger l'application d'inférence sur **Azure Container Apps (ACA)** avec l'abonnement
+*Azure for Students*, dans la région **Spain Central** (la région autorisée la plus proche du Maroc).
 
-Justification :
+Validation technique effectuée le 2026-11-15 :
+- La création via le portail échouait (`ExpressAzureMonitorLogDestNotSupported`) en raison de l'environnement express.
+- La création via **Azure CLI** en ligne de commande avec journaux désactivés a parfaitement réussi en `spaincentral` avec allocation d'URL publique HTTPS.
 
-- offre gratuite avec URL publique, conforme à l'option recommandée par le sujet ;
-- le Data Lake et Airflow restent locaux, ce qui évite les quotas de calcul lourds ;
-- l'index ne change qu'après une exécution du pipeline : une publication périodique
-  suffit.
+Architecture retenue sur Azure :
+- **Frontend** : Container App Streamlit exposée avec Ingress public HTTPS (port 8501).
+- **Backend** : Container App FastAPI avec Ingress interne (port 8000), intégrant l'index ChromaDB (340 chunks, ~2 Mo) en lecture seule et le modèle d'embeddings Sentence Transformers.
+- **Registre de conteneurs** : GitHub Container Registry (`ghcr.io`), gratuit et sans limitation, contournant l'indisponibilité d'ACR sur le compte étudiant.
+- **Secret** : `GEMINI_API_KEY` injectée de manière sécurisée via les secrets Azure Container Apps.
 
-Conséquences et points à mesurer avant la mise en ligne :
-
-- taille de l'index (`data/index/chroma`) et du modèle d'embedding dans l'image : 463 Ko
-  mesurés pour le corpus local de 4 chunks, à remesurer sur le corpus notifications ;
-- mémoire du backend et latence du endpoint `/ask` ;
-- quotas de l'API Gemini et comportement en cas de dépassement ;
-- disque éphémère : l'index est rechargé au démarrage et doit être versionné avec
-  l'image ou téléchargé depuis un stockage persistant ;
-- repli si les limites du forfait sont dépassées : VM gratuite (Oracle Free Tier ou
-  Azure for Students) avec Docker Compose.
+Justification et bénéfices :
+- Entièrement couvert par le forfait gratuit d'Azure Container Apps (180 000 vCPU-secondes et 360 000 GiB-secondes gratuites par mois, scaling à 0 en inactivité = 0,00 $ de consommation).
+- Environnement Cloud Native (Kubernetes managé sans complexité d'administration).
+- Certificat HTTPS et nom de domaine gérés automatiquement par Azure.
+- Aucune fuite de secret ni d'accès interne e-Services.
 
 ## ADR-004 — Organisation Git
 

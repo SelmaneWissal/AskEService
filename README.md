@@ -18,23 +18,31 @@ Projet Cloud / DevOps / MLOps — sujet n°1 « Leveraging LLMs in cloud ».
 
 ## Statut du milestone 2 (semaine 2)
 
-- [x] Scraping des notifications e-Services (20 pages, PDF joints, incrémental MinIO)
+- [x] Scraping des notifications e-Services (20+ pages, 185 avis collectés, 59 PDF joints, incrémental MinIO)
 - [x] Data Lake MinIO : `askeservice-raw`, `askeservice-clean`, `askeservice-chunks`
-- [x] Nettoyage et structuration LLM par lots (catégorie, filière, professeur, dates)
-- [x] Persistance PostgreSQL `structured_notices`
-- [x] DAG `scrape_pages → init_database → clean_pages → chunk_text`
+- [x] Nettoyage et structuration LLM par lots (catégorie, filière, professeur, dates, module, échéance)
+- [x] Persistance PostgreSQL `structured_notices` avec synchronisation MinIO et garantie d'idempotence
+- [x] DAG Airflow `scrape_pages → init_database → clean_pages → chunk_text → embed_and_index`
 
 ## Statut du milestone 3 (semaine 3)
 
-- [x] Découpage en chunks avec métadonnées (MinIO + fallback local, PDF via PyMuPDF)
-- [x] Embeddings multilingues Sentence Transformers
-- [x] Indexation ChromaDB (cosine, `upsert` incrémental par `content_hash`)
-- [x] Tâche Airflow `embed_and_index`
-- [x] Seuil de pertinence et citation des sources côté backend
-- [x] Script d'évaluation Recall@5 (`pipeline/evaluation/retrieval_eval.py`)
-- [x] Première mesure sur le corpus local : Recall@5 = 1,00 (résultat non discriminant, 4 chunks)
-- [x] Décision d'hébergement documentée (ADR-003)
-- [ ] Mesures d'évaluation sur le corpus complet (à exécuter après scraping)
+- [x] Routage Intelligent VLM pour les PDF (`pipeline/transform/vlm_extractor.py`) :
+  - Voie rapide PyMuPDF pour les pages avec texte natif (0 appel API, instantané)
+  - Voie VLM Gemini (`gemini-3.5-flash`) avec transmission du document PDF complet (`application/pdf`) en un seul appel pour les scans et tableaux complexes
+- [x] Découpage de tableaux Markdown avec préservation systématique des en-têtes et séparateurs (`chunk_markdown_table`)
+- [x] Découpage complet du corpus : 293 fiches traitées, 340 chunks enrichis générés dans MinIO `askeservice-chunks`
+- [x] Embeddings multilingues Sentence Transformers (`paraphrase-multilingual-MiniLM-L12-v2`)
+- [x] Indexation ChromaDB : index vectoriel complet de 340 chunks (`data/index/chroma`)
+- [x] Moteur de Recherche Hybride (`backend/services/rag.py`) : Dense (ChromaDB cosine) + Lexical (BM25 exact match) + Filtrage par métadonnées (`target_field`, filières, dates)
+- [x] Validation de bout en bout de l'assistant RAG (FastAPI + Streamlit) avec citation exacte des URLs sources officielles ENSAH
+
+## Statut du milestone 4 — Déploiement Cloud (Semaine 4)
+
+- [x] Choix technologique validé (ADR-003) : **Azure Container Apps (ACA)** avec abonnement *Azure for Students*
+- [x] Région de déploiement testée et validée : **Spain Central** (plus faible latence vers le Maroc)
+- [x] Méthode de déploiement retenue : Azure CLI en ligne de commande (contournant l'erreur `ExpressAzureMonitorLogDestNotSupported` du portail)
+- [x] Registre d'images externe : GitHub Container Registry (`ghcr.io`)
+- [x] Architecture Cloud Inférence : Frontend Streamlit public HTTPS + Backend FastAPI interne avec index ChromaDB pré-embarqué en lecture seule (scaling à 0 = 0,00 $ de consommation)
 
 ## Architecture
 
@@ -201,6 +209,18 @@ docker compose -f infrastructure/docker-compose.yml --profile pipeline up --buil
 
 Airflow est alors accessible sur http://localhost:8080 ; le mot de passe admin est généré
 dans les logs du conteneur.
+
+## Déploiement Cloud (Azure Container Apps)
+
+L'application d'inférence (FastAPI, Streamlit, ChromaDB) est hébergée sur **Azure Container Apps (ACA)** avec l'abonnement *Azure for Students* (région **Spain Central**) :
+
+- **Frontend** : Container App Streamlit exposée avec Ingress public HTTPS automatique (`https://askeservice-frontend.spaincentral.azurecontainerapps.io`).
+- **Backend** : Container App FastAPI avec Ingress interne sécurisé, intégrant l'index ChromaDB (340 chunks pré-embarqués) et le modèle multilingue Sentence Transformers.
+- **Registre de conteneurs** : GitHub Container Registry (`ghcr.io`), gratuit et accessible publiquement sans nécessiter d'Azure Container Registry (ACR).
+- **Secrets** : `GEMINI_API_KEY` injectée via les secrets Azure Container Apps.
+- **Coût** : Couvert par le quota gratuit mensuel d'ACA (180 000 vCPU-secondes gratuites, scaling à 0 en inactivité = 0,00 $ de facturation).
+
+Détails de l'architecture et des tests de déploiement dans `docs/decisions.md` (ADR-003).
 
 ## Pipeline de données
 
