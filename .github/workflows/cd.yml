@@ -1,0 +1,83 @@
+name: CD
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag des images (vide = SHA court)"
+        required: false
+        type: string
+      resource_group:
+        description: "Resource group Azure"
+        required: false
+        default: "rg-askeservice"
+        type: string
+      location:
+        description: "Région Azure Container Apps"
+        required: false
+        default: "spaincentral"
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Déployer sur Azure Container Apps
+    runs-on: ubuntu-latest
+    env:
+      GHCR_USERNAME: ${{ github.actor }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      INDEX_ARCHIVE_URL: ${{ secrets.INDEX_ARCHIVE_URL }}
+      INDEX_ARCHIVE_SHA256: ${{ secrets.INDEX_ARCHIVE_SHA256 }}
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Vérifier les secrets de déploiement
+        run: |
+          if [ -z "${{ secrets.AZURE_CREDENTIALS }}" ]; then
+            echo "::error::Le secret AZURE_CREDENTIALS est requis."
+            exit 1
+          fi
+          if [ -z "${{ secrets.GEMINI_API_KEY }}" ]; then
+            echo "::error::Le secret GEMINI_API_KEY est requis."
+            exit 1
+          fi
+          if [ -z "${{ secrets.INDEX_ARCHIVE_URL }}" ]; then
+            echo "::error::Le secret INDEX_ARCHIVE_URL est requis (archive privée de l'index ChromaDB)."
+            exit 1
+          fi
+
+      - name: Déterminer le tag des images
+        id: image_tag
+        shell: bash
+        run: |
+          if [ -n "${{ inputs.tag }}" ]; then
+            echo "value=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Se connecter à Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Construire, publier et déployer
+        shell: pwsh
+        run: |
+          ./infrastructure/azure/deploy.ps1 `
+            -ResourceGroup "${{ inputs.resource_group }}" `
+            -Location "${{ inputs.location }}" `
+            -Tag "${{ steps.image_tag.outputs.value }}" `
+            -ImageOwner "${{ github.repository_owner }}" `
+            -IndexDir "infrastructure/docker/empty-index" `
+            -RunSmokeTest

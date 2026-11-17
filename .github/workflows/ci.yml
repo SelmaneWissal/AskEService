@@ -37,6 +37,54 @@ jobs:
       - name: Vérifier le formatage
         run: ruff format --check .
 
+  frontend:
+    name: Frontend Next.js
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.3.4
+          run_install: false
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Installer les dépendances
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Vérifier les types
+        working-directory: frontend
+        run: pnpm typecheck
+
+      - name: Construire l'interface
+        working-directory: frontend
+        run: pnpm build
+
+  docker:
+    name: Dockerfiles
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Vérifier le Dockerfile backend
+        run: docker buildx build --check --build-arg INDEX_DIR=infrastructure/docker/empty-index -f infrastructure/docker/backend.Dockerfile .
+
+      - name: Vérifier le Dockerfile frontend
+        run: docker buildx build --check -f infrastructure/docker/frontend.Dockerfile .
+
   tests:
     name: Tests (pytest)
     runs-on: ubuntu-latest

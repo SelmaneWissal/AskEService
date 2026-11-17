@@ -22,10 +22,12 @@ class Settings(BaseSettings):
     embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     chroma_path: str = "./data/index/chroma"
     chroma_collection: str = "askeservice_chunks"
+    index_archive_url: str | None = None
+    index_archive_sha256: str | None = None
     top_k: int = 4
     rag_min_score: float = 0.2
 
-    cors_origins: str = "http://localhost:8501"
+    cors_origins: str = "http://localhost:3000"
 
     # Configuration MinIO Data Lake (S3 Compatible)
     minio_endpoint: str = "localhost:9000"
@@ -46,7 +48,7 @@ class Settings(BaseSettings):
 
     @property
     def chroma_index_exists(self) -> bool:
-        return Path(self.chroma_path).exists()
+        return (Path(self.chroma_path) / "chroma.sqlite3").exists()
 
 
 @lru_cache
