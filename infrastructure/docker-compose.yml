@@ -86,7 +86,7 @@ services:
     environment:
       BACKEND_URL: http://backend:8000
     ports:
-      - "8501:8501"
+      - "3000:3000"
     depends_on:
       backend:
         condition: service_healthy

@@ -10,6 +10,16 @@ __pycache__
 .env
 .env.*
 !.env.example
-data
+data/raw
+data/clean
+data/chunks
+data/index/*
+!data/index/chroma
+!data/index/chroma/**
 docs
+frontend/node_modules
+frontend/.next
+frontend/out
+frontend/.env*
+frontend/tsconfig.tsbuildinfo
 AskEService_Cahier_des_charges.pdf

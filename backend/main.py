@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.routes import router
 from backend.core.config import settings
+from backend.core.index_bootstrap import ensure_chroma_index
 
 logging.basicConfig(
     level=settings.log_level.upper(),
@@ -17,16 +18,29 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initialisation au démarrage : création des buckets MinIO."""
+    """Initialisation au démarrage : index ChromaDB et buckets MinIO locaux."""
     try:
-        from pipeline.config import PipelineSettings
-        from pipeline.storage.minio_client import MinIODataLake
-
-        lake = MinIODataLake(PipelineSettings.from_env())
-        lake.ensure_buckets()
-        logger.info("Buckets MinIO vérifiés/créés avec succès.")
+        if ensure_chroma_index(
+            settings.chroma_path,
+            settings.index_archive_url,
+            settings.index_archive_sha256,
+        ):
+            logger.info("Index ChromaDB prêt : %s", settings.chroma_path)
+        else:
+            logger.warning("Index ChromaDB absent : %s", settings.chroma_path)
     except Exception as exc:
-        logger.warning("MinIO non disponible au démarrage : %s", exc)
+        logger.error("Préparation de l'index ChromaDB impossible : %s", exc)
+
+    if settings.environment.lower() != "production":
+        try:
+            from pipeline.config import PipelineSettings
+            from pipeline.storage.minio_client import MinIODataLake
+
+            lake = MinIODataLake(PipelineSettings.from_env())
+            lake.ensure_buckets()
+            logger.info("Buckets MinIO vérifiés/créés avec succès.")
+        except Exception as exc:
+            logger.warning("MinIO non disponible au démarrage : %s", exc)
     yield
 
 

@@ -44,12 +44,12 @@ Conséquences :
 
 ## ADR-003 — Hébergement Cloud de l'application d'inférence sur Azure Container Apps
 
-- Date : 2026-11-08 (mise à jour le 2026-11-15)
+- Date : 2026-11-08 (mise à jour le 2026-11-16)
 - Statut : acceptée et validée par test réel en ligne de commande
 
 Contexte : le budget ne permet pas d'héberger le pipeline complet 24/7. Le pipeline de
 données (scraping, MinIO, PostgreSQL, Airflow) s'exécute en local pour alimenter le Data Lake ;
-seule l'application d'inférence (FastAPI, Streamlit, et l'index ChromaDB en lecture seule) doit être
+seule l'application d'inférence (FastAPI, Next.js, et l'index ChromaDB en lecture seule) doit être
 accessible par URL publique pour les étudiants et la démonstration.
 
 Décision : héberger l'application d'inférence sur **Azure Container Apps (ACA)** avec l'abonnement
@@ -60,10 +60,12 @@ Validation technique effectuée le 2026-11-15 :
 - La création via **Azure CLI** en ligne de commande avec journaux désactivés a parfaitement réussi en `spaincentral` avec allocation d'URL publique HTTPS.
 
 Architecture retenue sur Azure :
-- **Frontend** : Container App Streamlit exposée avec Ingress public HTTPS (port 8501).
-- **Backend** : Container App FastAPI avec Ingress interne (port 8000), intégrant l'index ChromaDB (340 chunks, ~2 Mo) en lecture seule et le modèle d'embeddings Sentence Transformers.
+- **Frontend** : Container App Next.js exposée avec Ingress public HTTPS (port 3000). Les appels `/api/v1/*` sont proxifiés côté serveur vers le backend via `BACKEND_URL`, sans exposer l'ingress interne.
+- **Backend** : Container App FastAPI avec Ingress interne (port 8000), intégrant le pipeline, l'index ChromaDB (340 chunks) en lecture seule et le modèle d'embeddings Sentence Transformers pré-téléchargé dans l'image.
+- **Index** : jamais commité. En déploiement local, `infrastructure/azure/deploy.ps1` l'embarque dans l'image. En CD, le backend restaure au démarrage une archive privée (`INDEX_ARCHIVE_URL`) avec vérification SHA-256 optionnelle.
 - **Registre de conteneurs** : GitHub Container Registry (`ghcr.io`), gratuit et sans limitation, contournant l'indisponibilité d'ACR sur le compte étudiant.
-- **Secret** : `GEMINI_API_KEY` injectée de manière sécurisée via les secrets Azure Container Apps.
+- **Secrets** : `GEMINI_API_KEY` et l'URL de l'archive d'index injectées via les secrets Azure Container Apps.
+- **Automatisation** : script `infrastructure/azure/deploy.ps1`, smoke test et workflow CD manuel `.github/workflows/cd.yml`.
 
 Justification et bénéfices :
 - Entièrement couvert par le forfait gratuit d'Azure Container Apps (180 000 vCPU-secondes et 360 000 GiB-secondes gratuites par mois, scaling à 0 en inactivité = 0,00 $ de consommation).
@@ -75,7 +77,7 @@ Justification et bénéfices :
 
 - Statut : acceptée
 
-Branche de jalon : `milestone-3`. Une branche par fonctionnalité, une pull request par
+Branche de jalon : `milestone-4`. Une branche par fonctionnalité, une pull request par
 changement, CI verte et relecture par le second membre avant fusion.
 
 ## ADR-005 — Embeddings et index vectoriel

@@ -14,7 +14,7 @@ flowchart LR
     H --> I[Embeddings multilingues<br/>Sentence Transformers]
     I --> J[(ChromaDB<br/>index cosine)]
     J --> K[Backend FastAPI<br/>orchestration RAG]
-    K --> L[Interface Streamlit<br/>réponse + sources]
+    K --> L[Interface Next.js<br/>réponse + sources]
     K --> M[API Gemini]
     N[Apache Airflow] -. orchestration .-> B
     N -. orchestration .-> D
@@ -23,7 +23,7 @@ flowchart LR
 ```
 
 Le pipeline de données s'exécute en local (Airflow, MinIO, PostgreSQL). L'application
-d'inférence (FastAPI, Streamlit et index ChromaDB en lecture seule) est la partie
+d'inférence (FastAPI, Next.js et index ChromaDB en lecture seule) est la partie
 destinée à l'hébergement, choisie dans l'ADR-003.
 
 ## Composants
@@ -41,7 +41,7 @@ destinée à l'hébergement, choisie dans l'ADR-003.
 | Base vectorielle | Recherche des passages proches | ChromaDB (cosine) |
 | Backend | Orchestration RAG, validation, erreurs | FastAPI |
 | Génération | Rédaction de la réponse à partir du contexte | API Gemini |
-| Interface | Chat et citation des sources | Streamlit |
+| Interface | Chat et citation des sources | Next.js (App Router), React |
 | Conteneurs | Environnement reproductible | Docker, Docker Compose |
 | CI/CD | Lint, tests, automatisation | GitHub Actions, Ruff |
 
@@ -74,7 +74,9 @@ scrape_pages → init_database → clean_pages → chunk_text → embed_and_inde
 
 ## Parcours d'une question
 
-1. L'utilisateur pose une question dans Streamlit.
+1. L'utilisateur pose une question dans l'interface Next.js. Le navigateur appelle le
+   proxy same-origin `/api/v1/ask`, qui relaie la requête au backend FastAPI via
+   `BACKEND_URL` (ingress interne en production).
 2. Le backend calcule l'embedding de la question avec le même modèle que l'index.
 3. ChromaDB renvoie les `top-k` segments les plus proches (3 à 5).
 4. Les chunks sous le seuil `RAG_MIN_SCORE` sont écartés.
@@ -87,4 +89,8 @@ scrape_pages → init_database → clean_pages → chunk_text → embed_and_inde
 ## Environnements
 
 - Développement local : pipeline, backend, interface et index.
-- Hébergement : application d'inférence et index en lecture seule (ADR-003).
+- Hébergement : application d'inférence et index en lecture seule (ADR-003). L'index
+  est soit embarqué dans l'image backend, soit restauré au démarrage depuis une archive
+  privée (`INDEX_ARCHIVE_URL`), sans jamais être commité.
+- Le backend expose `chroma_index_exists` dans `/api/v1/health` pour vérifier que
+  l'index est bien chargé après un déploiement ou un redémarrage.

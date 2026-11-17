@@ -8,7 +8,7 @@ Projet Cloud / DevOps / MLOps — sujet n°1 « Leveraging LLMs in cloud ».
 ## Statut du milestone 1 (semaine 1)
 
 - [x] Branche `milestone-1` et structure du dépôt
-- [x] Squelettes FastAPI, Streamlit et DAG Airflow
+- [x] Squelettes FastAPI, Next.js et DAG Airflow
 - [x] API LLM choisie : Gemini (clé personnelle par membre)
 - [x] Ruff, pre-commit et CI GitHub Actions
 - [x] Choix de l'e-service cible : ENSAH e-Services
@@ -34,7 +34,7 @@ Projet Cloud / DevOps / MLOps — sujet n°1 « Leveraging LLMs in cloud ».
 - [x] Embeddings multilingues Sentence Transformers (`paraphrase-multilingual-MiniLM-L12-v2`)
 - [x] Indexation ChromaDB : index vectoriel complet de 340 chunks (`data/index/chroma`)
 - [x] Moteur de Recherche Hybride (`backend/services/rag.py`) : Dense (ChromaDB cosine) + Lexical (BM25 exact match) + Filtrage par métadonnées (`target_field`, filières, dates)
-- [x] Validation de bout en bout de l'assistant RAG (FastAPI + Streamlit) avec citation exacte des URLs sources officielles ENSAH
+- [x] Validation de bout en bout de l'assistant RAG (FastAPI + Next.js) avec citation exacte des URLs sources officielles ENSAH
 
 ## Statut du milestone 4 — Déploiement Cloud (Semaine 4)
 
@@ -42,7 +42,12 @@ Projet Cloud / DevOps / MLOps — sujet n°1 « Leveraging LLMs in cloud ».
 - [x] Région de déploiement testée et validée : **Spain Central** (plus faible latence vers le Maroc)
 - [x] Méthode de déploiement retenue : Azure CLI en ligne de commande (contournant l'erreur `ExpressAzureMonitorLogDestNotSupported` du portail)
 - [x] Registre d'images externe : GitHub Container Registry (`ghcr.io`)
-- [x] Architecture Cloud Inférence : Frontend Streamlit public HTTPS + Backend FastAPI interne avec index ChromaDB pré-embarqué en lecture seule (scaling à 0 = 0,00 $ de consommation)
+- [x] Architecture Cloud Inférence : Frontend Next.js public HTTPS + Backend FastAPI interne avec index ChromaDB en lecture seule (scaling à 0 = 0,00 $ de consommation)
+- [x] Image backend de production : `pipeline/`, modèle d'embeddings pré-téléchargé et index embarqué ou restauré depuis une archive privée
+- [x] Script de déploiement reproductible `infrastructure/azure/deploy.ps1` et smoke test `infrastructure/azure/smoke-test.ps1`
+- [x] Workflow CD manuel `.github/workflows/cd.yml` (publication `ghcr.io` + déploiement ACA)
+- [x] Documentation de déploiement, coûts, logs et rollback dans `docs/deployment.md`
+- [ ] **À faire (responsabilité binôme / manuel Azure)** : déploiement Azure effectif avec les identifiants du binôme dans **Spain Central**, puis vérification de l’URL publique HTTPS du frontend (`infrastructure/azure/smoke-test.ps1 -BaseUrl "https://<frontend>.spaincentral.azurecontainerapps.io"` : `/api/v1/health`, `chroma_index_exists`, `ask` avec sources) et preuve/URL à conserver.
 
 ## Architecture
 
@@ -64,7 +69,7 @@ Embeddings multilingues -> ChromaDB (index en lecture seule)
 Backend FastAPI (RAG) -> API Gemini
       |
       v
-Interface Streamlit (réponse + sources)
+Interface Next.js (réponse + sources)
 ```
 
 Détails dans `docs/architecture.md`.
@@ -107,7 +112,8 @@ Les données brutes sont visibles dans MinIO : http://localhost:9001
 ## Pile technique
 
 Python 3.11, Apache Airflow, MinIO, PostgreSQL, Sentence Transformers, ChromaDB,
-FastAPI, Streamlit, API Gemini, Docker, GitHub Actions, Ruff.
+FastAPI, Next.js 16, React 19, Node.js 22, Tailwind CSS 4, API Gemini, Docker,
+GitHub Actions, Ruff.
 
 ## Structure du dépôt
 
@@ -125,10 +131,11 @@ askeservice/
 │   ├── core/
 │   ├── services/
 │   └── tests/
-├── frontend/            # Interface Streamlit
-├── infrastructure/      # Docker et Docker Compose
+├── frontend/            # Interface Next.js (App Router)
+├── infrastructure/      # Docker, Docker Compose et scripts Azure
+│   └── azure/           # deploy.ps1, smoke-test.ps1
 ├── data/                # raw / clean / chunks / index (hors Git)
-├── docs/                # Architecture, décisions, CI/CD
+├── docs/                # Architecture, décisions, CI/CD, déploiement
 ├── requirements/        # Dépendances par domaine
 ├── .github/workflows/   # CI GitHub Actions
 ├── .env.example
@@ -140,8 +147,10 @@ askeservice/
 ## Prérequis
 
 - Python 3.11 ou plus récent
+- Node.js 22 ou plus récent et `pnpm` (via `corepack enable`)
 - Git
-- Docker Desktop (optionnel, pour Docker Compose)
+- Docker Desktop (optionnel, pour Docker Compose et le déploiement)
+- Azure CLI et un abonnement Azure for Students (pour le déploiement cloud)
 - Une clé API Gemini personnelle
 
 ## Installation locale
@@ -173,6 +182,14 @@ pip install -r requirements/rag.txt
 
 L'image Docker Airflow installe déjà ces dépendances CPU.
 
+Installation du frontend Next.js :
+
+```powershell
+corepack enable
+cd frontend
+pnpm install
+```
+
 ## Lancer l'application
 
 Terminal 1, backend :
@@ -184,10 +201,11 @@ uvicorn backend.main:app --reload --port 8000
 Terminal 2, interface :
 
 ```powershell
-streamlit run frontend/app.py
+cd frontend
+pnpm dev
 ```
 
-- Interface : http://localhost:8501
+- Interface : http://localhost:3000
 - Documentation API : http://localhost:8000/docs
 - Santé du service : http://localhost:8000/api/v1/health
 
@@ -207,20 +225,41 @@ Avec Airflow (profil `pipeline`) :
 docker compose -f infrastructure/docker-compose.yml --profile pipeline up --build
 ```
 
-Airflow est alors accessible sur http://localhost:8080 ; le mot de passe admin est généré
-dans les logs du conteneur.
+Le frontend Next.js est alors accessible sur http://localhost:3000 ; Airflow sur
+http://localhost:8080 et le mot de passe admin est généré dans les logs du conteneur.
 
 ## Déploiement Cloud (Azure Container Apps)
 
-L'application d'inférence (FastAPI, Streamlit, ChromaDB) est hébergée sur **Azure Container Apps (ACA)** avec l'abonnement *Azure for Students* (région **Spain Central**) :
+L'application d'inférence (FastAPI, Next.js, ChromaDB) est préparée pour **Azure Container Apps (ACA)** avec l'abonnement *Azure for Students* (région **Spain Central**) :
 
-- **Frontend** : Container App Streamlit exposée avec Ingress public HTTPS automatique (`https://askeservice-frontend.spaincentral.azurecontainerapps.io`).
-- **Backend** : Container App FastAPI avec Ingress interne sécurisé, intégrant l'index ChromaDB (340 chunks pré-embarqués) et le modèle multilingue Sentence Transformers.
+- **Frontend** : Container App Next.js avec Ingress public HTTPS (port 3000).
+- **Backend** : Container App FastAPI avec Ingress interne sécurisé, pipeline embarqué, modèle multilingue Sentence Transformers pré-téléchargé et index ChromaDB en lecture seule. Le frontend Next.js proxifie les appels `/api/v1/*` côté serveur via `BACKEND_URL`, ce qui évite d'exposer le backend publiquement.
 - **Registre de conteneurs** : GitHub Container Registry (`ghcr.io`), gratuit et accessible publiquement sans nécessiter d'Azure Container Registry (ACR).
-- **Secrets** : `GEMINI_API_KEY` injectée via les secrets Azure Container Apps.
+- **Secrets** : `GEMINI_API_KEY` et l'URL privée de l'archive d'index via les secrets Azure Container Apps.
 - **Coût** : Couvert par le quota gratuit mensuel d'ACA (180 000 vCPU-secondes gratuites, scaling à 0 en inactivité = 0,00 $ de facturation).
 
-Détails de l'architecture et des tests de déploiement dans `docs/decisions.md` (ADR-003).
+L'index contient des données e-Services et n'est jamais commité : soit il est embarqué dans
+l'image lors d'un déploiement local, soit il est restauré au démarrage depuis une archive
+privée (`INDEX_ARCHIVE_URL`) pour le workflow CD.
+
+Déploiement local avec index embarqué :
+
+```powershell
+az login
+$env:GHCR_TOKEN = "<jeton GitHub write:packages>"
+$env:GEMINI_API_KEY = "<clé Gemini>"
+./infrastructure/azure/deploy.ps1 -ImageOwner "<compte-github>" -Tag "v1"
+```
+
+Vérification :
+
+```powershell
+./infrastructure/azure/smoke-test.ps1 -BaseUrl "https://<frontend>.spaincentral.azurecontainerapps.io"
+```
+
+La procédure complète (préparation de l'archive, secrets GitHub, coûts, logs, rollback)
+est dans `docs/deployment.md`. Le choix d'architecture est détaillé dans
+`docs/decisions.md` (ADR-003).
 
 ## Pipeline de données
 
@@ -333,6 +372,6 @@ GitHub Actions exécute le lint, le formatage et les tests sur `main` et les bra
 - Membre A — Data Engineering et infrastructure : scraping, Data Lake, Airflow,
   Docker, déploiement, logs, CI/CD.
 - Membre B — NLP/RAG, API et interface : découpage, embeddings, ChromaDB, prompt,
-  évaluation, FastAPI, Streamlit, affichage des sources.
+  évaluation, FastAPI, Next.js, affichage des sources.
 
 Voir `CONTRIBUTING.md` pour les règles Git et les conventions de commits.
