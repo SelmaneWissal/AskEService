@@ -45,3 +45,5 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
+AGENTS.md
+frontend/package-lock.json

@@ -104,3 +104,65 @@ def test_detect_metadata_filters() -> None:
 
     # Test question neutre
     assert detect_metadata_filters("Comment contacter l'administration ?") is None
+
+
+def test_social_talk_greetings_and_gratitude(tmp_path: Path) -> None:
+    service = make_service(tmp_path)
+
+    # Test salutations français et arabe
+    resp_fr = service.ask("Bonjour !")
+    assert resp_fr.found is True
+    assert resp_fr.sources == []
+    assert "AskEService" in resp_fr.answer
+    assert resp_fr.model == "social-assistant"
+
+    resp_ar = service.ask("السلام عليكم")
+    assert resp_ar.found is True
+    assert resp_ar.sources == []
+    assert "وعليكم السلام" in resp_ar.answer
+
+    # Test remerciements
+    resp_merci = service.ask("merci beaucoup")
+    assert resp_merci.found is True
+    assert resp_merci.sources == []
+    assert "Je vous en prie" in resp_merci.answer
+
+    resp_chokran = service.ask("شكرا")
+    assert resp_chokran.found is True
+    assert resp_chokran.sources == []
+    assert "العفو" in resp_chokran.answer
+
+
+def test_social_talk_with_real_question_proceeds_to_rag(tmp_path: Path, monkeypatch) -> None:
+    from backend.services.rag import detect_social_intent
+
+    # Si la phrase est une vraie question avec salutation, ce n'est pas du simple small talk
+    assert detect_social_intent("Bonjour, quand a lieu l'examen pour la filière GEER1 ?") is None
+    assert detect_social_intent("Salam, où trouver les emplois du temps de GI2 ?") is None
+
+
+def test_not_found_answer_clears_sources(tmp_path: Path, monkeypatch) -> None:
+    service = make_service(tmp_path)
+    chunks = [
+        RetrievedChunk(
+            chunk_id="a_000",
+            text="Un extrait qui ne répond pas à la question.",
+            title="Avis Bourse",
+            url="https://example.ma/bourse",
+        ),
+    ]
+    monkeypatch.setattr(service, "retrieve", lambda question, top_k=None: chunks)
+
+    class NotFoundLLM:
+        model = "fake-model"
+
+        def generate(self, prompt: str) -> str:
+            return "Information non trouvée dans les sources disponibles."
+
+    monkeypatch.setattr(service, "llm", NotFoundLLM())
+
+    response = service.ask("Quel est le menu de la cantine ?")
+
+    assert response.found is False
+    assert response.sources == []
+    assert "Information non trouvée" in response.answer

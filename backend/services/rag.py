@@ -45,6 +45,134 @@ def _tokenize(text: str) -> list[str]:
     return re.findall(r"\w+", text.lower(), re.UNICODE)
 
 
+def _is_arabic(text: str) -> bool:
+    """Détecte la présence de caractères arabes dans la chaîne."""
+    return bool(re.search(r"[\u0600-\u06FF]", text))
+
+
+def detect_social_intent(question: str) -> str | None:
+    """Détecte si la requête est une interaction sociale / formule de politesse (Small Talk).
+
+    Permet de répondre immédiatement et chaleureusement aux salutations, remerciements
+    ou questions de politesse sans déclencher de recherche vectorielle ni afficher
+    de fausses sources.
+
+    Ne se déclenche QUE si le message est strictement social. Si une question métier
+    est présente (ex: 'Bonjour, quand a lieu l'examen ?'), la fonction retourne None
+    pour laisser le pipeline RAG traiter la question.
+    """
+    clean_q = question.strip()
+    text_no_punct = re.sub(r"[^\w\s\u0600-\u06FF]", " ", clean_q).strip()
+    tokens = text_no_punct.split()
+
+    if not tokens or len(tokens) > 6:
+        return None
+
+    normalized = text_no_punct.lower()
+    is_ar = _is_arabic(clean_q)
+
+    # 1. Salutations
+    greeting_patterns = [
+        r"^(bonjour|salut|bonsoir|coucou|hello|hi|hey)$",
+        r"^(salam|salam\s*al[ae]yk(?:oum|om)?|salem)$",
+        r"^(مرحبا|أهلا|اهلا|سلام|السلام\s*عليكم|صباح\s*الخير|مساء\s*الخير)$",
+    ]
+    for pattern in greeting_patterns:
+        if re.search(pattern, normalized):
+            if is_ar:
+                return (
+                    "وعليكم السلام ورحمة الله وبركاته ! مرحباً بك في **AskEService**، "
+                    "المساعد الذكي للمدرسة الوطنية للعلوم التطبيقية بالحسيمة (ENSAH).\n\n"
+                    "كيف يمكنني مساعدتك اليوم بخصوص الإعلانات، الامتحانات، المنح أو الإجراءات الإدارية؟"
+                )
+            return (
+                "Bonjour ! Je suis **AskEService**, l'assistant conversationnel pour les e-services de l'ENSAH.\n\n"
+                "Comment puis-je vous aider aujourd'hui ? (examens, emplois du temps, rattrapages, bourses, internat, démarches administratives...)"
+            )
+
+    # 2. Remerciements
+    thanks_patterns = [
+        r"^(merci|merci\s*beaucoup|mille\s*merci|thanks|thank\s*you|thx)$",
+        r"^(chokran|choukrane|choukran)$",
+        r"^(شكرا|شكراً|بارك\s*الله\s*فيك|جزاك\s*الله\s*خيرا)$",
+    ]
+    for pattern in thanks_patterns:
+        if re.search(pattern, normalized):
+            if is_ar:
+                return (
+                    "العفو ! أنا في خدمتك دائماً، لا تتردد في طرح أي سؤال آخر بخصوص إعلانات المدرسة."
+                )
+            return "Je vous en prie ! N'hésitez pas si vous avez d'autres questions sur vos études ou démarches à l'ENSAH."
+
+    # 3. Comment vas-tu / état
+    status_patterns = [
+        r"^(comment\s*(?:vas[- ]tu|allez[- ]vous|ca\s*va|ça\s*va)|ca\s*va|ça\s*va|kidayr|labas|how\s*are\s*you)$",
+        r"^(كيف\s*حالك|لاباس|كيداير)$",
+    ]
+    for pattern in status_patterns:
+        if re.search(pattern, normalized):
+            if is_ar:
+                return "أنا بخير والحمد لله، وجاهز لمساعدتك في كل ما يتعلق بإعلانات وخدمات المدرسة الوطنية للعلوم التطبيقية. ماذا تود أن تعرف؟"
+            return "Je vais très bien, merci ! Prêt à vous renseigner sur les avis et e-services de l'ENSAH. Que souhaitez-vous savoir ?"
+
+    # 4. Qui es-tu / Présentation
+    identity_patterns = [
+        r"^(qui\s*es[- ]tu|tu\s*es\s*qui|t[' ]es\s*qui|qui\s*est\s*tu|c[' ]est\s*quoi\s*ce\s*site|présente[- ]toi|presente[- ]toi|who\s*are\s*you)$",
+        r"^(من\s*أنت|من\s*انت|ما\s*أنت|ما\s*انت|شكون\s*نتا)$",
+    ]
+    for pattern in identity_patterns:
+        if re.search(pattern, normalized):
+            if is_ar:
+                return (
+                    "أنا **AskEService**، المساعد الافتراضي الذكي الخاص بطلبة المدرسة الوطنية للعلوم التطبيقية بالحسيمة (ENSAH).\n\n"
+                    "أساعدك في العثور بسرعة ودقة على الإعلانات الرسمية، تواريخ الامتحانات، جداول الحصص، إعلانات المنح، والوثائق الإدارية."
+                )
+            return (
+                "Je suis **AskEService**, l'assistant conversationnel intelligent pour les e-services de l'École Nationale des Sciences Appliquées d'Al-Hoceima (ENSAH).\n\n"
+                "Mon rôle est de vous aider à retrouver rapidement les informations officielles concernant vos cours, plannings, examens, rattrapages, bourses, internat et démarches administratives."
+            )
+
+    # 5. Au revoir
+    bye_patterns = [
+        r"^(au\s*revoir|a\s*bientot|à\s*bientôt|bonne\s*journee|bonne\s*journée|bonne\s*soiree|bonne\s*soirée|bye|goodbye|bslama)$",
+        r"^(مع\s*السلامة|إلى\s*اللقاء|الى\s*اللقاء|بسلامة|وداعا)$",
+    ]
+    for pattern in bye_patterns:
+        if re.search(pattern, normalized):
+            if is_ar:
+                return "مع السلامة وبالتوفيق في دراستك بالمدرسة ! في أمان الله."
+            return "Au revoir et bon courage dans vos études à l'ENSAH ! N'hésitez pas à revenir si besoin."
+
+    return None
+
+
+def is_not_found_answer(answer: str) -> bool:
+    """Détecte si la réponse générée indique que l'information n'a pas été trouvée dans les extraits."""
+    norm = answer.strip().lower()
+    patterns = [
+        "information non trouvée",
+        "non trouvée dans les sources",
+        "ne mentionne pas",
+        "ne contiennent pas",
+        "ne contient pas",
+        "pas mentionné",
+        "pas précisé",
+        "aucune information",
+        "aucun document",
+        "sources fournies ne",
+        "extraits fournis ne",
+        "n'ai pas trouvé",
+        "je ne trouve pas",
+        "je n'ai pas d'information",
+        "aucun extrait ne",
+        "المعلومة غير متوفرة",
+        "غير مذكور",
+        "لا توجد معلومات",
+        "المصادر المتاحة لا",
+    ]
+    return any(p in norm for p in patterns)
+
+
 def detect_metadata_filters(question: str) -> dict[str, Any] | None:
     """Détecte les filtres de métadonnées pertinents (filière, catégorie) dans la question."""
     q_upper = question.upper()
@@ -284,11 +412,35 @@ class RAGService:
         return chunk.score >= self.settings.rag_min_score
 
     def ask(self, question: str, top_k: int | None = None) -> AskResponse:
+        # 1. Gestion des interactions sociales (Salutations, remerciements, small talk)
+        social_answer = detect_social_intent(question)
+        if social_answer:
+            logger.info("Interaction sociale détectée : réponse immédiate sans appel RAG.")
+            return AskResponse(
+                answer=social_answer,
+                sources=[],
+                found=True,
+                model="social-assistant",
+            )
+
+        # 2. Recherche hybride et filtrage de pertinence
         chunks = [chunk for chunk in self.retrieve(question, top_k) if self._is_relevant(chunk)]
         if not chunks:
             return AskResponse(answer=NOT_FOUND_ANSWER, sources=[], found=False)
 
+        # 3. Synthèse RAG par le LLM
         answer = self.llm.generate(build_prompt(question, chunks))
+
+        # 4. Suppression des sources si l'information n'a pas été trouvée dans les extraits
+        if is_not_found_answer(answer):
+            logger.info("Réponse négative détectée : masquage des sources non pertinentes.")
+            return AskResponse(
+                answer=answer,
+                sources=[],
+                found=False,
+                model=self.llm.model,
+            )
+
         return AskResponse(
             answer=answer,
             sources=self._to_sources(chunks),
