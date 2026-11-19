@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
+import Image from "next/image"
 import useSWR from "swr"
 import {
   ArrowUp,
@@ -413,6 +414,16 @@ export function AskEServiceApp() {
             </Button>
             <span className="hidden h-5 w-px bg-border sm:block" />
             <div className="flex min-w-0 items-center gap-2">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white p-0.5 shadow-sm border border-border/40 overflow-hidden">
+                <Image
+                  src="/ensah-logo.png"
+                  alt="Logo ENSAH"
+                  width={24}
+                  height={24}
+                  className="size-full object-contain"
+                  priority
+                />
+              </span>
               <span className="truncate text-sm font-semibold text-foreground sm:text-[0.925rem]">
                 AskEService
               </span>

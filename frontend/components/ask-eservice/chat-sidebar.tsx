@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import Image from "next/image"
 import {
   Check,
   CircleHelp,
@@ -132,8 +133,15 @@ export function ChatSidebar({
           className="flex items-center gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={`AskEService, ${t(language, "newConversation").toLocaleLowerCase(language === "fr" ? "fr-FR" : "en-US")}`}
         >
-          <span className="flex size-8 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm shadow-primary/15">
-            <span className="text-sm font-bold tracking-tight">A</span>
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-white p-0.5 shadow-sm border border-border/40 overflow-hidden">
+            <Image
+              src="/ensah-logo.png"
+              alt="Logo ENSAH"
+              width={28}
+              height={28}
+              className="size-full object-contain"
+              priority
+            />
           </span>
           <span className="text-[0.95rem] font-semibold tracking-tight text-card-foreground">
             AskEService
