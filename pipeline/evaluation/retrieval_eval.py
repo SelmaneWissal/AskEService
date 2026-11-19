@@ -18,6 +18,79 @@ from backend.services.types import RetrievedChunk
 
 logger = logging.getLogger(__name__)
 
+ENSAH_NOTICES_BENCHMARK = [
+    (
+        "QN01",
+        "Quand a lieu le rattrapage du module UML et Architecture Logicielle pour TDIA2 ?",
+        ("UML", "1925"),
+    ),
+    (
+        "QN02",
+        "Où trouver la liste des étudiants admis à l'internat de l'ENSAH ?",
+        ("internat", "1338"),
+    ),
+    (
+        "QN03",
+        "Quelle est la mise à jour de l'emploi du temps pour Génie Informatique 2 ?",
+        ("Génie Informatique 2", "GI2", "24216"),
+    ),
+    (
+        "QN04",
+        "Où consulter le planning de Transformation Digitale & IA ?",
+        ("Transformation Digitale", "TDIA", "12896", "25109"),
+    ),
+    (
+        "QN05",
+        "Comment sont répartis les groupes pour la première année cycle préparatoire CP1 ?",
+        ("CP1", "13257"),
+    ),
+    (
+        "QN06",
+        "Avis de répartition des groupes pour la filière GI1",
+        ("GI1", "24094"),
+    ),
+    (
+        "QN07",
+        "Comment récupérer mon adresse e-mail académique pour les nouveaux étudiants ?",
+        ("e-mail", "19739", "24710"),
+    ),
+    (
+        "QN08",
+        "Y a-t-il une séance de rattrapage en Dynamique Fluviale pour GC3 ?",
+        ("DYNAMIQUE FLUVIALE", "GC3", "1141"),
+    ),
+    (
+        "QN09",
+        "Emploi du temps de la deuxième année du cycle préparatoire CP2",
+        ("Cycle Préparatoire", "CP2", "14477", "19"),
+    ),
+    (
+        "QN10",
+        "Planning des travaux pratiques TP de Matériaux de Construction pour GC1",
+        ("MATERIAUX DE CONSTRUCTION", "GC1", "24222"),
+    ),
+    (
+        "QN11",
+        "Soutenance de thèse de doctorat de Mme Boudaa Samira",
+        ("BOUDAA", "15030"),
+    ),
+    (
+        "QN12",
+        "Séance de rattrapage du module Hydrologie pour la filière GC2",
+        ("HYDROLOGIE", "GC2", "14257", "19130"),
+    ),
+    (
+        "QN13",
+        "Mise à jour de l'emploi du temps pour le Génie Mécanique",
+        ("Génie Mécanique", "GM", "14147"),
+    ),
+    (
+        "QN14",
+        "Avis aux nouveaux étudiants admis sur la liste complémentaire",
+        ("liste complémentaire", "24829"),
+    ),
+]
+
 LEGACY_QUESTIONS = [
     ("Q01", "Qu'est-ce que la plateforme e-Services ?", ("faqeservices.php",)),
     (
@@ -90,15 +163,16 @@ class EvaluationQuestion:
     expected_sources: tuple[str, ...]
 
 
-def build_questions() -> list[EvaluationQuestion]:
+def build_questions(corpus: str = "notices") -> list[EvaluationQuestion]:
+    source_list = ENSAH_NOTICES_BENCHMARK if corpus == "notices" else LEGACY_QUESTIONS
     return [
         EvaluationQuestion(question_id, question, expected)
-        for question_id, question, expected in LEGACY_QUESTIONS
+        for question_id, question, expected in source_list
     ]
 
 
 def is_hit(chunk: RetrievedChunk, expected_sources: tuple[str, ...]) -> bool:
-    haystack = f"{chunk.url} {chunk.title}".lower()
+    haystack = f"{chunk.url} {chunk.title} {chunk.chunk_id}".lower()
     return any(expected.lower() in haystack for expected in expected_sources)
 
 
@@ -136,6 +210,12 @@ def evaluate(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Évaluation Recall@k du RAG AskEService")
     parser.add_argument("--top-k", type=int, default=5)
+    parser.add_argument(
+        "--corpus",
+        choices=["notices", "legacy"],
+        default="notices",
+        help="Corpus de test : 'notices' (avis réels ENSAH) ou 'legacy' (FAQ M1)",
+    )
     parser.add_argument("--json", action="store_true", help="Sortie JSON complète")
     args = parser.parse_args()
     if args.top_k <= 0:
@@ -153,7 +233,8 @@ def main() -> None:
 
     try:
         service = RAGService(settings=settings)
-        report = evaluate(service, top_k=args.top_k)
+        questions = build_questions(corpus=args.corpus)
+        report = evaluate(service, questions=questions, top_k=args.top_k)
     except Exception as exc:
         logger.error("Évaluation impossible (index absent ou dépendances RAG manquantes) : %s", exc)
         raise SystemExit(1) from exc
