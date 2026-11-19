@@ -109,7 +109,7 @@ def test_detect_metadata_filters() -> None:
 def test_social_talk_greetings_and_gratitude(tmp_path: Path) -> None:
     service = make_service(tmp_path)
 
-    # Test salutations français et arabe
+    # Test salutations français, arabe et espagnol
     resp_fr = service.ask("Bonjour !")
     assert resp_fr.found is True
     assert resp_fr.sources == []
@@ -121,6 +121,11 @@ def test_social_talk_greetings_and_gratitude(tmp_path: Path) -> None:
     assert resp_ar.sources == []
     assert "وعليكم السلام" in resp_ar.answer
 
+    resp_es = service.ask("¡Hola!")
+    assert resp_es.found is True
+    assert resp_es.sources == []
+    assert "AskEService" in resp_es.answer
+
     # Test remerciements
     resp_merci = service.ask("merci beaucoup")
     assert resp_merci.found is True
@@ -131,6 +136,11 @@ def test_social_talk_greetings_and_gratitude(tmp_path: Path) -> None:
     assert resp_chokran.found is True
     assert resp_chokran.sources == []
     assert "العفو" in resp_chokran.answer
+
+    resp_gracias = service.ask("muchas gracias")
+    assert resp_gracias.found is True
+    assert resp_gracias.sources == []
+    assert "De nada" in resp_gracias.answer
 
 
 def test_social_talk_with_real_question_proceeds_to_rag(tmp_path: Path, monkeypatch) -> None:

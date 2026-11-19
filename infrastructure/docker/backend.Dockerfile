@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements/base.txt requirements/rag.txt /app/requirements/
-RUN pip install --no-cache-dir -r requirements/base.txt -r requirements/rag.txt
+RUN pip install --no-cache-dir --default-timeout=1000 -r requirements/base.txt -r requirements/rag.txt
 
 ARG EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
 ENV EMBEDDING_MODEL=${EMBEDDING_MODEL}

@@ -50,12 +50,62 @@ def _is_arabic(text: str) -> bool:
     return bool(re.search(r"[\u0600-\u06FF]", text))
 
 
-def detect_social_intent(question: str) -> str | None:
+def _is_spanish(text: str) -> bool:
+    """Détecte si la requête courte est formulée en espagnol."""
+    norm = text.lower().strip()
+    return bool(
+        re.search(
+            r"\b(hola|buenas|buenos\s*d[ií]as|buenas\s*tardes|buenas\s*noches|gracias|muchas\s*gracias|adi[oó]s|hasta\s*luego|qu[eé]\s*tal)\b",
+            norm,
+        )
+        or re.search(r"[¿¡ñ]", norm)
+    )
+
+
+_SEMANTIC_ANCHORS_CACHE: dict[str, dict[str, Any]] = {}
+
+
+def _get_semantic_anchors(embedder: Any) -> dict[str, Any]:
+    """Précalcule et met en cache les embeddings des ancres de politesse (FR, AR, ES, Darija)."""
+    if "anchors" not in _SEMANTIC_ANCHORS_CACHE:
+        categories = {
+            "greeting": [
+                "bonjour salutations",
+                "hello hi hey",
+                "hola buenas buenos dias",
+                "السلام عليكم مرحباً أهلاً",
+                "salam labas kidayr",
+                "sbah el kheir marhaba",
+            ],
+            "thanks": [
+                "merci beaucoup mille mercis",
+                "thank you so much thanks",
+                "muchas gracias mil gracias",
+                "شكرا جزيلا بارك الله فيك",
+                "chokran bezzaf choukrane",
+            ],
+            "bye": [
+                "au revoir à bientôt bonne journée",
+                "goodbye bye see you",
+                "adiós hasta luego hasta pronto",
+                "مع السلامة إلى اللقاء وداعا",
+                "bslama thalla",
+            ],
+        }
+        encoded = {}
+        for cat, phrases in categories.items():
+            emb = embedder.encode(phrases, normalize_embeddings=True)
+            encoded[cat] = emb
+        _SEMANTIC_ANCHORS_CACHE["anchors"] = encoded
+    return _SEMANTIC_ANCHORS_CACHE["anchors"]
+
+
+def detect_social_intent(question: str, embedder: Any = None) -> str | None:
     """Détecte si la requête est une interaction sociale / formule de politesse (Small Talk).
 
-    Permet de répondre immédiatement et chaleureusement aux salutations, remerciements
-    ou questions de politesse sans déclencher de recherche vectorielle ni afficher
-    de fausses sources.
+    Approche Hybride :
+    1. Vérification Regex instantanée (< 0.05 ms) pour FR, AR, ES et Darija.
+    2. Si non reconnu et requête courte (<= 4 mots), comparaison sémantique via l'embedder (~2 ms).
 
     Ne se déclenche QUE si le message est strictement social. Si une question métier
     est présente (ex: 'Bonjour, quand a lieu l'examen ?'), la fonction retourne None
@@ -70,11 +120,13 @@ def detect_social_intent(question: str) -> str | None:
 
     normalized = text_no_punct.lower()
     is_ar = _is_arabic(clean_q)
+    is_es = _is_spanish(clean_q)
 
-    # 1. Salutations
+    # 1. Salutations (Regex)
     greeting_patterns = [
         r"^(bonjour|salut|bonsoir|coucou|hello|hi|hey)$",
-        r"^(salam|salam\s*al[ae]yk(?:oum|om)?|salem)$",
+        r"^(hola|buenas|buenos\s*d[ií]as|buenas\s*tardes|buenas\s*noches)$",
+        r"^(salam|salam\s*o?\s*al[ae]yk(?:oum|om)?|salem|sbah\s*l\s*kh?e?i?r|mrhba|marhaba)$",
         r"^(مرحبا|أهلا|اهلا|سلام|السلام\s*عليكم|صباح\s*الخير|مساء\s*الخير)$",
     ]
     for pattern in greeting_patterns:
@@ -85,15 +137,21 @@ def detect_social_intent(question: str) -> str | None:
                     "المساعد الذكي للمدرسة الوطنية للعلوم التطبيقية بالحسيمة (ENSAH).\n\n"
                     "كيف يمكنني مساعدتك اليوم بخصوص الإعلانات، الامتحانات، المنح أو الإجراءات الإدارية؟"
                 )
+            if is_es:
+                return (
+                    "¡Hola! Soy **AskEService**, el asistente conversacional para los e-servicios de la ENSAH.\n\n"
+                    "¿En qué puedo ayudarte hoy? (exámenes, horarios, convocatorias, becas, trámites administrativos...)"
+                )
             return (
                 "Bonjour ! Je suis **AskEService**, l'assistant conversationnel pour les e-services de l'ENSAH.\n\n"
                 "Comment puis-je vous aider aujourd'hui ? (examens, emplois du temps, rattrapages, bourses, internat, démarches administratives...)"
             )
 
-    # 2. Remerciements
+    # 2. Remerciements (Regex)
     thanks_patterns = [
         r"^(merci|merci\s*beaucoup|mille\s*merci|thanks|thank\s*you|thx)$",
-        r"^(chokran|choukrane|choukran)$",
+        r"^(gracias|muchas\s*gracias|mil\s*gracias)$",
+        r"^(chokran|choukrane|choukran|chokraan|sahha)$",
         r"^(شكرا|شكراً|بارك\s*الله\s*فيك|جزاك\s*الله\s*خيرا)$",
     ]
     for pattern in thanks_patterns:
@@ -102,22 +160,26 @@ def detect_social_intent(question: str) -> str | None:
                 return (
                     "العفو ! أنا في خدمتك دائماً، لا تتردد في طرح أي سؤال آخر بخصوص إعلانات المدرسة."
                 )
+            if is_es:
+                return "¡De nada! Estoy a tu disposición para cualquier consulta sobre tus estudios o trámites en la ENSAH."
             return "Je vous en prie ! N'hésitez pas si vous avez d'autres questions sur vos études ou démarches à l'ENSAH."
 
-    # 3. Comment vas-tu / état
+    # 3. Comment vas-tu / état (Regex)
     status_patterns = [
-        r"^(comment\s*(?:vas[- ]tu|allez[- ]vous|ca\s*va|ça\s*va)|ca\s*va|ça\s*va|kidayr|labas|how\s*are\s*you)$",
+        r"^(comment\s*(?:vas[- ]tu|allez[- ]vous|ca\s*va|ça\s*va)|ca\s*va|ça\s*va|kidayr|labas|how\s*are\s*you|qu[eé]\s*tal|c[oó]mo\s*est[aá]s)$",
         r"^(كيف\s*حالك|لاباس|كيداير)$",
     ]
     for pattern in status_patterns:
         if re.search(pattern, normalized):
             if is_ar:
                 return "أنا بخير والحمد لله، وجاهز لمساعدتك في كل ما يتعلق بإعلانات وخدمات المدرسة الوطنية للعلوم التطبيقية. ماذا تود أن تعرف؟"
+            if is_es:
+                return "¡Muy bien, gracias! Listo para informarte sobre los avisos y servicios de la ENSAH. ¿Qué deseas saber?"
             return "Je vais très bien, merci ! Prêt à vous renseigner sur les avis et e-services de l'ENSAH. Que souhaitez-vous savoir ?"
 
-    # 4. Qui es-tu / Présentation
+    # 4. Qui es-tu / Présentation (Regex)
     identity_patterns = [
-        r"^(qui\s*es[- ]tu|tu\s*es\s*qui|t[' ]es\s*qui|qui\s*est\s*tu|c[' ]est\s*quoi\s*ce\s*site|présente[- ]toi|presente[- ]toi|who\s*are\s*you)$",
+        r"^(qui\s*es[- ]tu|tu\s*es\s*qui|t[' ]es\s*qui|qui\s*est\s*tu|c[' ]est\s*quoi\s*ce\s*site|présente[- ]toi|presente[- ]toi|who\s*are\s*you|qui[eé]n\s*eres)$",
         r"^(من\s*أنت|من\s*انت|ما\s*أنت|ما\s*انت|شكون\s*نتا)$",
     ]
     for pattern in identity_patterns:
@@ -127,21 +189,84 @@ def detect_social_intent(question: str) -> str | None:
                     "أنا **AskEService**، المساعد الافتراضي الذكي الخاص بطلبة المدرسة الوطنية للعلوم التطبيقية بالحسيمة (ENSAH).\n\n"
                     "أساعدك في العثور بسرعة ودقة على الإعلانات الرسمية، تواريخ الامتحانات، جداول الحصص، إعلانات المنح، والوثائق الإدارية."
                 )
+            if is_es:
+                return (
+                    "Soy **AskEService**, el asistente conversacional inteligente para los e-servicios de la Escuela Nacional de Ciencias Aplicadas de Alhucemas (ENSAH).\n\n"
+                    "Mi función es ayudarte a consultar rápidamente los avisos oficiales, fechas de exámenes, horarios, becas y trámites administrativos."
+                )
             return (
                 "Je suis **AskEService**, l'assistant conversationnel intelligent pour les e-services de l'École Nationale des Sciences Appliquées d'Al-Hoceima (ENSAH).\n\n"
                 "Mon rôle est de vous aider à retrouver rapidement les informations officielles concernant vos cours, plannings, examens, rattrapages, bourses, internat et démarches administratives."
             )
 
-    # 5. Au revoir
+    # 5. Au revoir (Regex)
     bye_patterns = [
-        r"^(au\s*revoir|a\s*bientot|à\s*bientôt|bonne\s*journee|bonne\s*journée|bonne\s*soiree|bonne\s*soirée|bye|goodbye|bslama)$",
+        r"^(au\s*revoir|a\s*bientot|à\s*bientôt|bonne\s*journee|bonne\s*journée|bonne\s*soiree|bonne\s*soirée|bye|goodbye|bslama|adi[oó]s|hasta\s*luego)$",
         r"^(مع\s*السلامة|إلى\s*اللقاء|الى\s*اللقاء|بسلامة|وداعا)$",
     ]
     for pattern in bye_patterns:
         if re.search(pattern, normalized):
             if is_ar:
                 return "مع السلامة وبالتوفيق في دراستك بالمدرسة ! في أمان الله."
+            if is_es:
+                return "¡Hasta luego y mucho éxito en tus estudios en la ENSAH! Vuelve cuando lo necesites."
             return "Au revoir et bon courage dans vos études à l'ENSAH ! N'hésitez pas à revenir si besoin."
+
+    # 6. Filet de sécurité sémantique (Embedder multilingue) pour les requêtes courtes (<= 4 mots)
+    if embedder is not None and len(tokens) <= 4:
+        try:
+            import numpy as np
+
+            anchors = _get_semantic_anchors(embedder)
+            q_emb = embedder.encode([clean_q], normalize_embeddings=True)
+
+            best_cat = None
+            best_sim = 0.0
+
+            for cat, ref_embs in anchors.items():
+                sims = np.dot(ref_embs, q_emb.T).flatten()
+                max_sim = float(sims.max())
+                if max_sim > best_sim:
+                    best_sim = max_sim
+                    best_cat = cat
+
+            # Seuil de similarité cosinus (0.64 capture "bonjout", "buenas tardes", "choukrane", etc.)
+            if best_sim >= 0.64 and best_cat:
+                logger.info(
+                    "Politesse sémantique détectée (catégorie: %s, similarité: %.3f)",
+                    best_cat,
+                    best_sim,
+                )
+                if best_cat == "greeting":
+                    if is_ar:
+                        return (
+                            "وعليكم السلام ورحمة الله وبركاته ! مرحباً بك في **AskEService**، "
+                            "المساعد الذكي للمدرسة الوطنية للعلوم التطبيقية بالحسيمة (ENSAH).\n\n"
+                            "كيف يمكنني مساعدتك اليوم بخصوص الإعلانات، الامتحانات، المنح أو الإجراءات الإدارية؟"
+                        )
+                    if is_es:
+                        return (
+                            "¡Hola! Soy **AskEService**, el asistente conversacional para los e-servicios de la ENSAH.\n\n"
+                            "¿En qué puedo ayudarte hoy? (exámenes, horarios, convocatorias, becas, trámites administrativos...)"
+                        )
+                    return (
+                        "Bonjour ! Je suis **AskEService**, l'assistant conversationnel pour les e-services de l'ENSAH.\n\n"
+                        "Comment puis-je vous aider aujourd'hui ? (examens, emplois du temps, rattrapages, bourses, internat, démarches administratives...)"
+                    )
+                elif best_cat == "thanks":
+                    if is_ar:
+                        return "العفو ! أنا في خدمتك دائماً، لا تتردد في طرح أي سؤال آخر بخصوص إعلانات المدرسة."
+                    if is_es:
+                        return "¡De nada! Estoy a tu disposición para cualquier consulta sobre tus estudios o trámites en la ENSAH."
+                    return "Je vous en prie ! N'hésitez pas si vous avez d'autres questions sur vos études ou démarches à l'ENSAH."
+                elif best_cat == "bye":
+                    if is_ar:
+                        return "مع السلامة وبالتوفيق في دراستك بالمدرسة ! في أمان الله."
+                    if is_es:
+                        return "¡Hasta luego y mucho éxito en tus estudios en la ENSAH! Vuelve cuando lo necesites."
+                    return "Au revoir et bon courage dans vos études à l'ENSAH ! N'hésitez pas à revenir si besoin."
+        except Exception as exc:
+            logger.debug("Échec de la détection sémantique de politesse : %s", exc)
 
     return None
 
@@ -413,7 +538,12 @@ class RAGService:
 
     def ask(self, question: str, top_k: int | None = None) -> AskResponse:
         # 1. Gestion des interactions sociales (Salutations, remerciements, small talk)
-        social_answer = detect_social_intent(question)
+        # Détection hybride (Regex instantané + Embedding sémantique multilingue)
+        try:
+            embedder = self._get_embedder()
+        except Exception:
+            embedder = None
+        social_answer = detect_social_intent(question, embedder=embedder)
         if social_answer:
             logger.info("Interaction sociale détectée : réponse immédiate sans appel RAG.")
             return AskResponse(
