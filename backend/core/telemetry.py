@@ -164,11 +164,16 @@ def save_user_feedback(
     pg_host = os.getenv("POSTGRES_HOST")
     if pg_host:
         try:
-            from sqlalchemy import text
+            from sqlalchemy import create_engine, text
 
-            from pipeline.storage.database import get_engine
-
-            engine = get_engine()
+            pg_user = os.getenv("POSTGRES_USER", "askeservice")
+            pg_pwd = os.getenv("POSTGRES_PASSWORD", "askeservice_password")
+            pg_port = os.getenv("POSTGRES_PORT", "5432")
+            pg_db = os.getenv("POSTGRES_DB", "askeservice_db")
+            engine = create_engine(
+                f"postgresql+psycopg2://{pg_user}:{pg_pwd}@{pg_host}:{pg_port}/{pg_db}",
+                pool_pre_ping=True,
+            )
             with engine.connect() as conn:
                 conn.execute(
                     text(
