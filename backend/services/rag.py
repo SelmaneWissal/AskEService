@@ -1,11 +1,20 @@
 import logging
 import re
+import time
 from pathlib import Path
 from typing import Any
 
 from backend.api.schemas import AskResponse, Source
 from backend.core.config import Settings
 from backend.core.config import settings as default_settings
+from backend.core.telemetry import (
+    RAG_CHUNKS_RETRIEVED,
+    RAG_LLM_DURATION_SECONDS,
+    RAG_REQUESTS_TOTAL,
+    RAG_SEARCH_DURATION_SECONDS,
+    RAG_SOURCE_FOUND_TOTAL,
+    get_request_id,
+)
 from backend.services.llm import GeminiLLM
 from backend.services.prompt import NOT_FOUND_ANSWER, build_prompt
 from backend.services.types import RetrievedChunk
@@ -412,38 +421,80 @@ class RAGService:
         return chunk.score >= self.settings.rag_min_score
 
     def ask(self, question: str, top_k: int | None = None) -> AskResponse:
+        start_time = time.perf_counter()
+        req_id = get_request_id()
+
         # 1. Gestion des interactions sociales (Salutations, remerciements, small talk)
         social_answer = detect_social_intent(question)
         if social_answer:
             logger.info("Interaction sociale détectée : réponse immédiate sans appel RAG.")
+            RAG_REQUESTS_TOTAL.labels(intent="social", status="success").inc()
+            latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
             return AskResponse(
                 answer=social_answer,
                 sources=[],
                 found=True,
                 model="social-assistant",
+                request_id=req_id,
+                latency_ms=latency_ms,
             )
 
         # 2. Recherche hybride et filtrage de pertinence
-        chunks = [chunk for chunk in self.retrieve(question, top_k) if self._is_relevant(chunk)]
+        try:
+            t_search = time.perf_counter()
+            chunks = [chunk for chunk in self.retrieve(question, top_k) if self._is_relevant(chunk)]
+            search_duration = time.perf_counter() - t_search
+            RAG_SEARCH_DURATION_SECONDS.observe(search_duration)
+            RAG_CHUNKS_RETRIEVED.observe(len(chunks))
+        except Exception:
+            RAG_REQUESTS_TOTAL.labels(intent="qa", status="error").inc()
+            raise
+
         if not chunks:
-            return AskResponse(answer=NOT_FOUND_ANSWER, sources=[], found=False)
+            RAG_SOURCE_FOUND_TOTAL.labels(found="false").inc()
+            RAG_REQUESTS_TOTAL.labels(intent="qa", status="success").inc()
+            latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
+            return AskResponse(
+                answer=NOT_FOUND_ANSWER,
+                sources=[],
+                found=False,
+                request_id=req_id,
+                latency_ms=latency_ms,
+            )
 
         # 3. Synthèse RAG par le LLM
-        answer = self.llm.generate(build_prompt(question, chunks))
+        try:
+            t_llm = time.perf_counter()
+            answer = self.llm.generate(build_prompt(question, chunks))
+            llm_duration = time.perf_counter() - t_llm
+            RAG_LLM_DURATION_SECONDS.observe(llm_duration)
+        except Exception:
+            RAG_REQUESTS_TOTAL.labels(intent="qa", status="error").inc()
+            raise
 
         # 4. Suppression des sources si l'information n'a pas été trouvée dans les extraits
         if is_not_found_answer(answer):
             logger.info("Réponse négative détectée : masquage des sources non pertinentes.")
+            RAG_SOURCE_FOUND_TOTAL.labels(found="false").inc()
+            RAG_REQUESTS_TOTAL.labels(intent="qa", status="success").inc()
+            latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
             return AskResponse(
                 answer=answer,
                 sources=[],
                 found=False,
                 model=self.llm.model,
+                request_id=req_id,
+                latency_ms=latency_ms,
             )
 
+        RAG_SOURCE_FOUND_TOTAL.labels(found="true").inc()
+        RAG_REQUESTS_TOTAL.labels(intent="qa", status="success").inc()
+        latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
         return AskResponse(
             answer=answer,
             sources=self._to_sources(chunks),
             found=True,
             model=self.llm.model,
+            request_id=req_id,
+            latency_ms=latency_ms,
         )

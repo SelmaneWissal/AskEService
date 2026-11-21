@@ -25,6 +25,28 @@ export interface AskResponse {
   found: boolean
   model?: string | null
   warning?: string | null
+  request_id?: string | null
+  latency_ms?: number | null
+}
+
+export interface FeedbackRequest {
+  request_id: string
+  rating: "thumbs_up" | "thumbs_down"
+  comment?: string | null
+  question?: string | null
+  answer?: string | null
+}
+
+export async function sendFeedback(payload: FeedbackRequest): Promise<void> {
+  try {
+    await fetch(`${API_BASE_URL}/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+  } catch {
+    // Ignore feedback errors silently
+  }
 }
 
 export const API_BASE_URL = (

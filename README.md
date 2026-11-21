@@ -228,6 +228,18 @@ docker compose -f infrastructure/docker-compose.yml --profile pipeline up --buil
 Le frontend Next.js est alors accessible sur http://localhost:3000 ; Airflow sur
 http://localhost:8080 et le mot de passe admin est généré dans les logs du conteneur.
 
+## Monitoring et Observabilité
+
+AskEService intègre une observabilité complète (DevOps, MLOps / RAG et retours utilisateurs) :
+
+- **Métriques Prometheus (`/metrics`)** : Débit des requêtes, latence p95 décomposée (Recherche hybride ChromaDB/BM25 vs Inférence LLM Gemini), répartition des intentions et taux de sources trouvées.
+- **Traçabilité `X-Request-ID`** : Corrélation de bout en bout entre l'interface utilisateur, l'API et les logs structurés JSON.
+- **Feedback Loop utilisateur** : Boutons 👍 / 👎 sur les réponses dans l'interface Next.js, persistés avec endpoint dédié `/api/v1/feedback`.
+- **Tableau de bord Grafana local** : Accessible sur [http://localhost:3001](http://localhost:3001) (`admin` / `admin`) avec tableau de bord préconfiguré via Docker Compose.
+- **Production Cloud** : Ingestion automatique des logs JSON par Azure Log Analytics Workspace sans surcoût d'infrastructure fixe.
+
+Détails complets et requêtes KQL dans [docs/monitoring.md](docs/monitoring.md).
+
 ## Déploiement Cloud (Azure Container Apps)
 
 L'application d'inférence (FastAPI, Next.js, ChromaDB) est préparée pour **Azure Container Apps (ACA)** avec l'abonnement *Azure for Students* (région **Spain Central**) :

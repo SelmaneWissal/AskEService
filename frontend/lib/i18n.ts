@@ -92,6 +92,9 @@ const translations = {
     themeDark: "Mode sombre",
     themeLight: "Mode clair",
     historySearchLabel: "Rechercher dans vos conversations",
+    thumbsUp: "Bonne réponse",
+    thumbsDown: "Mauvaise réponse",
+    feedbackSent: "Merci pour votre retour !",
   },
   en: {
     pageTitle: "AskEService — e-Services Assistant",
@@ -182,6 +185,9 @@ const translations = {
     themeDark: "Dark mode",
     themeLight: "Light mode",
     historySearchLabel: "Search your conversations",
+    thumbsUp: "Helpful answer",
+    thumbsDown: "Not helpful",
+    feedbackSent: "Thank you for your feedback!",
   },
 } as const
 

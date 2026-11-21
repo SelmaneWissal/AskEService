@@ -13,12 +13,18 @@ export async function proxyToBackend(
       cache: "no-store",
     })
 
+    const headers: Record<string, string> = {
+      "Content-Type":
+        response.headers.get("content-type") ?? "application/json",
+    }
+    const requestId = response.headers.get("x-request-id")
+    if (requestId) {
+      headers["X-Request-ID"] = requestId
+    }
+
     return new Response(await response.text(), {
       status: response.status,
-      headers: {
-        "Content-Type":
-          response.headers.get("content-type") ?? "application/json",
-      },
+      headers,
     })
   } catch {
     return Response.json(

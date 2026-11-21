@@ -1,10 +1,21 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 
-from backend.api.schemas import AskRequest, AskResponse, HealthResponse
+from backend.api.schemas import (
+    AskRequest,
+    AskResponse,
+    FeedbackRequest,
+    FeedbackResponse,
+    HealthResponse,
+)
 from backend.core.config import Settings, get_settings
+from backend.core.telemetry import (
+    get_user_feedbacks,
+    save_user_feedback,
+    set_request_id,
+)
 from backend.services.llm import LLMError, LLMNotConfiguredError
 from backend.services.rag import RAGError, RAGService
 
@@ -33,13 +44,50 @@ def health(settings: SettingsDep) -> HealthResponse:
 
 
 @router.post("/ask", response_model=AskResponse, tags=["rag"])
-def ask(payload: AskRequest, service: RAGDep) -> AskResponse:
-    logger.info("Question reçue (taille=%d)", len(payload.question))
+def ask(
+    payload: AskRequest,
+    service: RAGDep,
+    x_request_id: str | None = Header(default=None, alias="X-Request-ID"),
+) -> AskResponse:
+    req_id = set_request_id(x_request_id)
+    logger.info("Question reçue (taille=%d, request_id=%s)", len(payload.question), req_id)
     try:
-        return service.ask(payload.question, top_k=payload.top_k)
+        response = service.ask(payload.question, top_k=payload.top_k)
+        if not response.request_id:
+            response.request_id = req_id
+        return response
     except LLMNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except LLMError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except RAGError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/feedback", response_model=FeedbackResponse, tags=["monitoring"])
+def submit_feedback(payload: FeedbackRequest) -> FeedbackResponse:
+    """Enregistre le retour utilisateur (pouce haut/bas) pour le suivi de la qualité du RAG."""
+    logger.info(
+        "Feedback reçu (request_id=%s, rating=%s)",
+        payload.request_id,
+        payload.rating,
+    )
+    result = save_user_feedback(
+        request_id=payload.request_id,
+        rating=payload.rating,
+        comment=payload.comment,
+        question=payload.question,
+        answer=payload.answer,
+    )
+    return FeedbackResponse(
+        status=result.get("status", "saved"),
+        request_id=payload.request_id,
+        id=result.get("id"),
+        storage=result.get("storage"),
+    )
+
+
+@router.get("/feedback", tags=["monitoring"])
+def list_feedbacks(limit: int = 50) -> list[dict]:
+    """Liste les derniers retours utilisateurs pour l'analyse de qualité."""
+    return get_user_feedbacks(limit=limit)

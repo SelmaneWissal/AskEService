@@ -10,6 +10,9 @@ export interface ChatMessage {
   model?: string | null
   warning?: string | null
   error?: boolean
+  requestId?: string | null
+  latencyMs?: number | null
+  feedback?: "thumbs_up" | "thumbs_down" | null
 }
 
 export interface Conversation {

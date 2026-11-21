@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: "AskEService Dashboards"
+    orgId: 1
+    folder: "AskEService"
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /etc/grafana/provisioning/dashboards

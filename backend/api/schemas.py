@@ -19,6 +19,23 @@ class AskResponse(BaseModel):
     found: bool
     model: str | None = None
     warning: str | None = None
+    request_id: str | None = None
+    latency_ms: float | None = None
+
+
+class FeedbackRequest(BaseModel):
+    request_id: str = Field(min_length=1, max_length=100)
+    rating: str = Field(pattern="^(thumbs_up|thumbs_down)$")
+    comment: str | None = Field(default=None, max_length=1000)
+    question: str | None = Field(default=None, max_length=1000)
+    answer: str | None = Field(default=None, max_length=4000)
+
+
+class FeedbackResponse(BaseModel):
+    status: str
+    request_id: str
+    id: int | None = None
+    storage: str | None = None
 
 
 class HealthResponse(BaseModel):

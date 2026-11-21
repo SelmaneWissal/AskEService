@@ -21,7 +21,7 @@ import { ChatSidebar, type BackendStatus } from "@/components/ask-eservice/chat-
 import { WelcomeScreen } from "@/components/ask-eservice/welcome-screen"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { API_BASE_URL, askQuestion, checkHealth, type HealthResponse } from "@/lib/api"
+import { API_BASE_URL, askQuestion, checkHealth, sendFeedback, type HealthResponse } from "@/lib/api"
 import type { ChatMessage, Conversation } from "@/lib/chat-types"
 import { t, type Language, type Theme } from "@/lib/i18n"
 
@@ -297,6 +297,8 @@ export function AskEServiceApp() {
         found: response.found,
         model: response.model,
         warning: response.warning,
+        requestId: response.request_id,
+        latencyMs: response.latency_ms,
       }
       setConversations((current) =>
         current.map((conversation) =>
@@ -362,6 +364,29 @@ export function AskEServiceApp() {
     requestControllerRef.current?.abort()
     requestControllerRef.current = null
     setGeneratingChatId(null)
+  }
+
+  function handleFeedback(messageId: string, rating: "thumbs_up" | "thumbs_down") {
+    setConversations((current) =>
+      current.map((chat) => {
+        if (chat.id !== activeConversationId) return chat
+        return {
+          ...chat,
+          messages: chat.messages.map((m) =>
+            m.id === messageId ? { ...m, feedback: rating } : m,
+          ),
+        }
+      }),
+    )
+    const targetChat = conversations.find((c) => c.id === activeConversationId)
+    const msg = targetChat?.messages.find((m) => m.id === messageId)
+    if (msg?.requestId) {
+      void sendFeedback({
+        request_id: msg.requestId,
+        rating,
+        answer: msg.content.slice(0, 1000),
+      })
+    }
   }
 
   const messages = activeConversation?.messages ?? []
@@ -474,7 +499,12 @@ export function AskEServiceApp() {
             >
               <div className="mx-auto flex w-full max-w-3xl flex-col gap-7 px-4 py-8 sm:px-8 sm:py-10">
                 {messages.map((message) => (
-                  <ChatMessageView key={message.id} message={message} language={language} />
+                  <ChatMessageView
+                    key={message.id}
+                    message={message}
+                    language={language}
+                    onFeedback={handleFeedback}
+                  />
                 ))}
                 {showLoadingMessage && <AssistantLoadingMessage language={language} />}
                 {requestIsRunning && !showLoadingMessage && (
