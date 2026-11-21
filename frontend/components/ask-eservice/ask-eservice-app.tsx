@@ -256,6 +256,12 @@ export function AskEServiceApp() {
       createdAt: now,
     }
 
+    const currentChat = conversations.find((conversation) => conversation.id === targetId)
+    const history = (currentChat?.messages ?? [])
+      .filter((message) => !message.error && message.content)
+      .slice(-6)
+      .map((message) => ({ role: message.role, content: message.content }))
+
     setConversations((current) => {
       const existing = current.find((conversation) => conversation.id === targetId)
       const base: Conversation = existing ?? {
@@ -285,7 +291,7 @@ export function AskEServiceApp() {
 
     try {
       const response = await askQuestion(
-        { question, top_k: topK },
+        { question, top_k: topK, history },
         controller.signal,
         language,
       )

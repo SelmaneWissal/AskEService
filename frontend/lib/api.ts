@@ -14,9 +14,15 @@ export interface Source {
   score?: number | null
 }
 
+export interface HistoryMessage {
+  role: "user" | "assistant"
+  content: string
+}
+
 export interface AskRequest {
   question: string
   top_k?: number
+  history?: HistoryMessage[]
 }
 
 export interface AskResponse {

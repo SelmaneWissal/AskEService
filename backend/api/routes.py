@@ -51,9 +51,18 @@ def ask(
     x_request_id: str | None = Header(default=None, alias="X-Request-ID"),
 ) -> AskResponse:
     req_id = set_request_id(x_request_id) if x_request_id else get_request_id()
-    logger.info("Question reçue (taille=%d, request_id=%s)", len(payload.question), req_id)
+    logger.info(
+        "Question reçue (taille=%d, history_turns=%d, request_id=%s)",
+        len(payload.question),
+        len(payload.history),
+        req_id,
+    )
     try:
-        response = service.ask(payload.question, top_k=payload.top_k)
+        response = service.ask(
+            payload.question,
+            top_k=payload.top_k,
+            history=payload.history,
+        )
         if not response.request_id:
             response.request_id = req_id
         return response

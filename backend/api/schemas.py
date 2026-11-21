@@ -1,9 +1,15 @@
 from pydantic import BaseModel, Field
 
 
+class ChatMessagePayload(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str = Field(min_length=1, max_length=4000)
+
+
 class AskRequest(BaseModel):
-    question: str = Field(min_length=3, max_length=1000)
+    question: str = Field(min_length=1, max_length=1000)
     top_k: int | None = Field(default=None, ge=1, le=10)
+    history: list[ChatMessagePayload] = Field(default_factory=list)
 
 
 class Source(BaseModel):
