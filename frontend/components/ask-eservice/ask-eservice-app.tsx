@@ -535,7 +535,7 @@ export function AskEServiceApp() {
                 className="size-7 rounded-lg object-contain"
               />
               <span className="truncate text-sm font-bold tracking-tight text-foreground sm:text-[0.95rem]">
-                Ask<span className="text-cyan-500">E</span>Service
+                Ask<span className="text-sky-500">E</span>Service
               </span>
               <span className="hidden rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[0.68rem] font-medium text-primary sm:inline-flex">
                 Gemini 3.5

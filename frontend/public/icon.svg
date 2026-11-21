@@ -1,10 +1,18 @@
 <svg width="200" height="200" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .bubble { fill: #155DFC; }
+    .sparkle { fill: #0EA5E9; }
+    @media (prefers-color-scheme: dark) {
+      .bubble { fill: #498BFF; }
+      .sparkle { fill: #38BDF8; }
+    }
+  </style>
   <!-- Speech Bubble Body -->
-  <path d="M42 34C30.9543 34 22 42.9543 22 54V122C22 133.046 30.9543 142 42 142H58V166L82 142H146C157.046 142 166 133.046 166 122V54C166 42.9543 157.046 34 146 34H42Z" fill="#1D4ED8"/>
+  <path class="bubble" d="M42 34C30.9543 34 22 42.9543 22 54V122C22 133.046 30.9543 142 42 142H58V166L82 142H146C157.046 142 166 133.046 166 122V54C166 42.9543 157.046 34 146 34H42Z" fill="#155DFC"/>
 
   <!-- Letter A -->
   <path d="M82.5 60H105.5L128 126H111.5L106.5 110.5H81.5L76.5 126H60L82.5 60ZM94 77.5L85.5 99H102.5L94 77.5Z" fill="white"/>
 
   <!-- Sparkle top-right -->
-  <path d="M166 14C166 28 178 30 190 30C178 30 166 32 166 46C166 32 154 30 142 30C154 30 166 28 166 14Z" fill="#38BDF8"/>
+  <path class="sparkle" d="M166 14C166 28 178 30 190 30C178 30 166 32 166 46C166 32 154 30 142 30C154 30 166 28 166 14Z" fill="#0EA5E9"/>
 </svg>

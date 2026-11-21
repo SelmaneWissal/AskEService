@@ -142,7 +142,7 @@ export function ChatSidebar({
           />
           <div className="flex flex-col">
             <span className="text-[0.95rem] font-bold tracking-tight text-foreground">
-              Ask<span className="text-cyan-500">E</span>Service
+              Ask<span className="text-sky-500">E</span>Service
             </span>
             <span className="text-[0.62rem] font-medium tracking-wider text-muted-foreground uppercase">
               ENSAH
