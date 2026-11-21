@@ -300,9 +300,13 @@ def main() -> None:
                 print(f"  -> Motif d'échec : {reason}")
 
     rate_pct = report["acceptable_rate"] * 100
-    target_status = "OBJECTIF ATTEINT (>= 80%)" if report["target_met"] else "OBJECTIF NON ATTEINT (< 80%)"
+    target_status = (
+        "OBJECTIF ATTEINT (>= 80%)" if report["target_met"] else "OBJECTIF NON ATTEINT (< 80%)"
+    )
     print("\n" + "-" * 70)
-    print(f"TAUX DE RÉPONSES ACCEPTABLES : {report['acceptable_count']}/{report['total']} = {rate_pct:.1f}%")
+    print(
+        f"TAUX DE RÉPONSES ACCEPTABLES : {report['acceptable_count']}/{report['total']} = {rate_pct:.1f}%"
+    )
     print(f"Statut du cahier des charges : {target_status}")
     print("-" * 70 + "\n")
 
