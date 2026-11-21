@@ -95,6 +95,11 @@ const translations = {
     thumbsUp: "Bonne réponse",
     thumbsDown: "Mauvaise réponse",
     feedbackSent: "Merci pour votre retour !",
+    addCommentPrompt: "Laisser un commentaire optionnel :",
+    commentPlaceholder: "Ex: précision manquante, date erronée, ou retour d'expérience...",
+    sendComment: "Envoyer le commentaire",
+    skipComment: "Passer",
+    commentSent: "Commentaire envoyé, merci !",
   },
   en: {
     pageTitle: "AskEService — e-Services Assistant",
@@ -188,6 +193,11 @@ const translations = {
     thumbsUp: "Helpful answer",
     thumbsDown: "Not helpful",
     feedbackSent: "Thank you for your feedback!",
+    addCommentPrompt: "Add an optional comment:",
+    commentPlaceholder: "Ex: missing detail, wrong date, or general feedback...",
+    sendComment: "Send comment",
+    skipComment: "Skip",
+    commentSent: "Comment submitted, thank you!",
   },
 } as const
 

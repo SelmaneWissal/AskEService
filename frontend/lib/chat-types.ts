@@ -13,6 +13,7 @@ export interface ChatMessage {
   requestId?: string | null
   latencyMs?: number | null
   feedback?: "thumbs_up" | "thumbs_down" | null
+  feedbackComment?: string | null
 }
 
 export interface Conversation {

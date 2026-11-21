@@ -130,6 +130,27 @@ class JSONLogFormatter(logging.Formatter):
 
 SQLITE_FEEDBACK_PATH = os.path.join("data", "user_feedbacks.sqlite3")
 
+_pg_engine = None
+
+
+def _get_pg_engine():
+    """Construit une seule fois le moteur PostgreSQL partagé."""
+    global _pg_engine
+    if _pg_engine is None:
+        from sqlalchemy import create_engine
+        from sqlalchemy.engine import URL
+
+        url = URL.create(
+            "postgresql+psycopg2",
+            username=os.getenv("POSTGRES_USER", "askeservice"),
+            password=os.getenv("POSTGRES_PASSWORD", "askeservice_password"),
+            host=os.getenv("POSTGRES_HOST", "localhost"),
+            port=int(os.getenv("POSTGRES_PORT", "5432")),
+            database=os.getenv("POSTGRES_DB", "askeservice_db"),
+        )
+        _pg_engine = create_engine(url, pool_pre_ping=True)
+    return _pg_engine
+
 
 def _init_sqlite_feedback_db():
     os.makedirs("data", exist_ok=True)
@@ -164,17 +185,9 @@ def save_user_feedback(
     pg_host = os.getenv("POSTGRES_HOST")
     if pg_host:
         try:
-            from sqlalchemy import create_engine, text
+            from sqlalchemy import text
 
-            pg_user = os.getenv("POSTGRES_USER", "askeservice")
-            pg_pwd = os.getenv("POSTGRES_PASSWORD", "askeservice_password")
-            pg_port = os.getenv("POSTGRES_PORT", "5432")
-            pg_db = os.getenv("POSTGRES_DB", "askeservice_db")
-            engine = create_engine(
-                f"postgresql+psycopg2://{pg_user}:{pg_pwd}@{pg_host}:{pg_port}/{pg_db}",
-                pool_pre_ping=True,
-            )
-            with engine.connect() as conn:
+            with _get_pg_engine().connect() as conn:
                 conn.execute(
                     text(
                         """
@@ -242,7 +255,32 @@ def save_user_feedback(
 
 
 def get_user_feedbacks(limit: int = 50) -> list[dict[str, Any]]:
-    """Récupère les derniers feedbacks enregistrés."""
+    """Récupère les derniers feedbacks (PostgreSQL si configuré, sinon SQLite)."""
+    if os.getenv("POSTGRES_HOST"):
+        try:
+            from sqlalchemy import text
+
+            with _get_pg_engine().connect() as conn:
+                rows = (
+                    conn.execute(
+                        text(
+                            """
+                        SELECT id, request_id, rating, comment, question, answer, created_at
+                        FROM user_feedbacks
+                        ORDER BY id DESC LIMIT :limit
+                        """
+                        ),
+                        {"limit": limit},
+                    )
+                    .mappings()
+                    .all()
+                )
+            return [dict(row) for row in rows]
+        except Exception as exc:
+            logger.warning(
+                "Échec de lecture des feedbacks PostgreSQL, bascule vers SQLite : %s", exc
+            )
+
     _init_sqlite_feedback_db()
     with sqlite3.connect(SQLITE_FEEDBACK_PATH) as conn:
         conn.row_factory = sqlite3.Row

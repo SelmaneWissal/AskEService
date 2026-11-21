@@ -12,6 +12,7 @@ from backend.api.schemas import (
 )
 from backend.core.config import Settings, get_settings
 from backend.core.telemetry import (
+    get_request_id,
     get_user_feedbacks,
     save_user_feedback,
     set_request_id,
@@ -49,7 +50,7 @@ def ask(
     service: RAGDep,
     x_request_id: str | None = Header(default=None, alias="X-Request-ID"),
 ) -> AskResponse:
-    req_id = set_request_id(x_request_id)
+    req_id = set_request_id(x_request_id) if x_request_id else get_request_id()
     logger.info("Question reçue (taille=%d, request_id=%s)", len(payload.question), req_id)
     try:
         response = service.ask(payload.question, top_k=payload.top_k)
@@ -79,6 +80,8 @@ def submit_feedback(payload: FeedbackRequest) -> FeedbackResponse:
         question=payload.question,
         answer=payload.answer,
     )
+    if result.get("status") == "error":
+        raise HTTPException(status_code=500, detail="Enregistrement du feedback impossible")
     return FeedbackResponse(
         status=result.get("status", "saved"),
         request_id=payload.request_id,

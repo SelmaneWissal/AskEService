@@ -5,6 +5,7 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  MessageSquare,
   Sparkles,
   ThumbsDown,
   ThumbsUp,
@@ -62,9 +63,16 @@ export function ChatMessageView({
 }: {
   message: ChatMessage
   language: Language
-  onFeedback?: (messageId: string, rating: "thumbs_up" | "thumbs_down") => void
+  onFeedback?: (
+    messageId: string,
+    rating: "thumbs_up" | "thumbs_down",
+    comment?: string,
+  ) => void
 }) {
   const [copied, setCopied] = useState(false)
+  const [showCommentInput, setShowCommentInput] = useState(false)
+  const [commentText, setCommentText] = useState(message.feedbackComment ?? "")
+  const [commentSubmitted, setCommentSubmitted] = useState(false)
 
   if (message.role === "user") {
     return (
@@ -228,10 +236,15 @@ export function ChatMessageView({
                     "h-7 w-7 p-0 text-muted-foreground hover:text-foreground",
                     message.feedback === "thumbs_up" && "text-emerald-600 hover:text-emerald-700 bg-emerald-500/10",
                   )}
-                  onClick={() => onFeedback?.(message.id, "thumbs_up")}
+                  onClick={() => {
+                    if (!message.feedback) {
+                      onFeedback?.(message.id, "thumbs_up")
+                      setShowCommentInput(true)
+                    }
+                  }}
                   aria-label={t(language, "thumbsUp")}
                   title={t(language, "thumbsUp")}
-                  disabled={!!message.feedback}
+                  disabled={!!message.feedback && !showCommentInput}
                 >
                   <ThumbsUp className="size-3.5" />
                 </Button>
@@ -243,18 +256,39 @@ export function ChatMessageView({
                     "h-7 w-7 p-0 text-muted-foreground hover:text-foreground",
                     message.feedback === "thumbs_down" && "text-rose-600 hover:text-rose-700 bg-rose-500/10",
                   )}
-                  onClick={() => onFeedback?.(message.id, "thumbs_down")}
+                  onClick={() => {
+                    if (!message.feedback) {
+                      onFeedback?.(message.id, "thumbs_down")
+                      setShowCommentInput(true)
+                    }
+                  }}
                   aria-label={t(language, "thumbsDown")}
                   title={t(language, "thumbsDown")}
-                  disabled={!!message.feedback}
+                  disabled={!!message.feedback && !showCommentInput}
                 >
                   <ThumbsDown className="size-3.5" />
                 </Button>
+
+                {message.feedback && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                    onClick={() => setShowCommentInput((prev) => !prev)}
+                    aria-label={t(language, "addCommentPrompt")}
+                    title={t(language, "addCommentPrompt")}
+                  >
+                    <MessageSquare className="size-3.5" />
+                  </Button>
+                )}
               </div>
 
-              {message.feedback && (
+              {message.feedback && !showCommentInput && (
                 <span className="text-[0.68rem] text-muted-foreground italic ml-1">
-                  {t(language, "feedbackSent")}
+                  {commentSubmitted || message.feedbackComment
+                    ? t(language, "commentSent")
+                    : t(language, "feedbackSent")}
                 </span>
               )}
 
@@ -264,6 +298,68 @@ export function ChatMessageView({
                 </span>
               )}
             </MessageFooter>
+
+            {showCommentInput && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (commentText.trim() && message.feedback) {
+                    onFeedback?.(message.id, message.feedback, commentText.trim())
+                    setCommentSubmitted(true)
+                  }
+                  setShowCommentInput(false)
+                }}
+                className="mt-2 flex w-full max-w-xl flex-col gap-2 rounded-xl border border-border/80 bg-muted/30 p-2.5 text-xs animate-in fade-in duration-200"
+              >
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor={`comment-${message.id}`}
+                    className="text-[0.72rem] font-medium text-foreground"
+                  >
+                    {t(language, "addCommentPrompt")}
+                  </label>
+                  <span className="text-[0.65rem] text-muted-foreground">
+                    {commentText.length}/500
+                  </span>
+                </div>
+                <textarea
+                  id={`comment-${message.id}`}
+                  rows={2}
+                  maxLength={500}
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  placeholder={t(language, "commentPlaceholder")}
+                  className="w-full resize-none rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                  autoFocus
+                />
+                <div className="flex items-center justify-end gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-2 text-[0.68rem] text-muted-foreground hover:text-foreground"
+                    onClick={() => setShowCommentInput(false)}
+                  >
+                    {t(language, "skipComment")}
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="default"
+                    size="sm"
+                    disabled={!commentText.trim()}
+                    className="h-6 gap-1 px-2.5 text-[0.68rem]"
+                  >
+                    {t(language, "sendComment")}
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {message.feedbackComment && !showCommentInput && (
+              <p className="mt-1 text-[0.7rem] text-muted-foreground italic border-l-2 border-primary/40 pl-2">
+                &ldquo;{message.feedbackComment}&rdquo;
+              </p>
+            )}
           </>
         )}
       </MessageContent>

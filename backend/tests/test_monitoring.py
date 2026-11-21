@@ -26,6 +26,18 @@ def test_request_id_middleware_propagation() -> None:
     assert response.headers.get("X-Request-ID") == custom_id
 
 
+def test_request_id_header_matches_response_body() -> None:
+    for custom_id in (None, "test-corr-ask-12345"):
+        headers = {"X-Request-ID": custom_id} if custom_id else {}
+        response = client.post("/api/v1/ask", json={"question": "Bonjour"}, headers=headers)
+        assert response.status_code == 200
+        header_id = response.headers.get("X-Request-ID")
+        body_id = response.json().get("request_id")
+        assert header_id and body_id and header_id == body_id
+        if custom_id:
+            assert header_id == custom_id
+
+
 def test_feedback_submission_and_retrieval() -> None:
     # 1. Soumission d'un avis positif
     payload = {

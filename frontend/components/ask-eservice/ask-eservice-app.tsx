@@ -366,14 +366,20 @@ export function AskEServiceApp() {
     setGeneratingChatId(null)
   }
 
-  function handleFeedback(messageId: string, rating: "thumbs_up" | "thumbs_down") {
+  function handleFeedback(
+    messageId: string,
+    rating: "thumbs_up" | "thumbs_down",
+    comment?: string,
+  ) {
     setConversations((current) =>
       current.map((chat) => {
         if (chat.id !== activeConversationId) return chat
         return {
           ...chat,
           messages: chat.messages.map((m) =>
-            m.id === messageId ? { ...m, feedback: rating } : m,
+            m.id === messageId
+              ? { ...m, feedback: rating, feedbackComment: comment ?? m.feedbackComment }
+              : m,
           ),
         }
       }),
@@ -384,6 +390,7 @@ export function AskEServiceApp() {
       void sendFeedback({
         request_id: msg.requestId,
         rating,
+        comment: comment || null,
         answer: msg.content.slice(0, 1000),
       })
     }
