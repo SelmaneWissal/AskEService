@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
+import Image from "next/image"
 import useSWR from "swr"
 import {
   ArrowUp,
@@ -444,11 +445,18 @@ export function AskEServiceApp() {
               </span>
             </Button>
             <span className="hidden h-5 w-px bg-border sm:block" />
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-sm font-semibold text-foreground sm:text-[0.925rem]">
-                AskEService
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Image
+                src="/icon-192.png"
+                alt="AskEService"
+                width={28}
+                height={28}
+                className="size-7 rounded-lg object-contain"
+              />
+              <span className="truncate text-sm font-bold tracking-tight text-foreground sm:text-[0.95rem]">
+                Ask<span className="text-cyan-500">E</span>Service
               </span>
-              <span className="hidden rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[0.68rem] font-medium text-primary sm:inline-flex">
+              <span className="hidden rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[0.68rem] font-medium text-primary sm:inline-flex">
                 Gemini 3.5
               </span>
             </div>

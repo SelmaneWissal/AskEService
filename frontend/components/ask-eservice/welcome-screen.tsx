@@ -1,10 +1,10 @@
+import Image from "next/image"
 import {
   BookOpenText,
   CalendarDays,
   ClipboardList,
   KeyRound,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { getQuickPrompts, t, type Language } from "@/lib/i18n"
@@ -22,8 +22,15 @@ export function WelcomeScreen({
 
   return (
     <div className="welcome-content mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col items-center justify-center overflow-y-auto px-5 py-6 sm:px-8 sm:py-10">
-      <div className="welcome-mark mb-5 flex size-14 items-center justify-center rounded-[18px] bg-gradient-to-br from-blue-500 to-blue-700 text-white shadow-lg shadow-blue-900/15">
-        <Sparkles aria-hidden="true" className="size-6" strokeWidth={1.8} />
+      <div className="welcome-mark mb-5 flex size-16 items-center justify-center rounded-2xl bg-card p-2 shadow-lg shadow-primary/10 border border-border">
+        <Image
+          src="/icon-512.png"
+          alt="AskEService"
+          width={56}
+          height={56}
+          className="size-14 object-contain"
+          priority
+        />
       </div>
       <p className="welcome-eyebrow mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-primary">
         {t(language, "welcomeEyebrow")}

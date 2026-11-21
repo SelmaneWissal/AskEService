@@ -1,4 +1,5 @@
 import { useState } from "react"
+import Image from "next/image"
 import {
   AlertCircle,
   Check,
@@ -112,8 +113,14 @@ export function ChatMessageView({
 
   return (
     <Message align="start" className="items-start">
-      <MessageAvatar className="mt-0.5 size-8 self-start rounded-xl bg-primary/10 text-primary">
-        <Sparkles aria-hidden="true" className="size-4" />
+      <MessageAvatar className="mt-0.5 size-8 self-start rounded-xl overflow-hidden bg-primary/10 p-0.5 shadow-sm shadow-primary/10">
+        <Image
+          src="/icon-192.png"
+          alt="AskEService"
+          width={32}
+          height={32}
+          className="size-full object-contain"
+        />
       </MessageAvatar>
       <MessageContent className="gap-2">
         <MessageHeader className="gap-2 px-0 text-[0.72rem]">
@@ -370,8 +377,14 @@ export function ChatMessageView({
 export function AssistantLoadingMessage({ language }: { language: Language }) {
   return (
     <Message align="start" className="items-start" aria-live="polite">
-      <MessageAvatar className="mt-0.5 size-8 self-start rounded-xl bg-primary/10 text-primary">
-        <Sparkles aria-hidden="true" className="size-4" />
+      <MessageAvatar className="mt-0.5 size-8 self-start rounded-xl overflow-hidden bg-primary/10 p-0.5 shadow-sm shadow-primary/10">
+        <Image
+          src="/icon-192.png"
+          alt="AskEService"
+          width={32}
+          height={32}
+          className="size-full object-contain animate-pulse"
+        />
       </MessageAvatar>
       <MessageContent className="gap-2">
         <MessageHeader className="px-0 text-[0.72rem]">
