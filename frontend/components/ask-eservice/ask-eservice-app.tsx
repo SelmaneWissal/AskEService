@@ -36,9 +36,76 @@ function createId() {
   return crypto.randomUUID()
 }
 
-function titleFromQuestion(question: string) {
-  const compact = question.trim().replace(/\s+/g, " ")
-  return compact.length > 54 ? `${compact.slice(0, 51).trimEnd()}…` : compact
+function isGreetingOrGeneric(text: string): boolean {
+  const clean = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?…,:;\-_/\\()]+/g, " ")
+    .trim()
+  const greetings = new Set([
+    "salam",
+    "salut",
+    "bonjour",
+    "bonsoir",
+    "coucou",
+    "hello",
+    "hi",
+    "hii",
+    "hiii",
+    "hey",
+    "kidayr",
+    "labas",
+    "chokran",
+    "merci",
+    "thanks",
+    "ok",
+    "d accord",
+    "daccord",
+    "svp",
+    "مرحبا",
+    "أهلا",
+    "اهلا",
+    "سلام",
+    "السلام عليكم",
+    "صباح الخير",
+    "مساء الخير",
+    "شكرا",
+    "nouvelle conversation",
+    "new conversation",
+    "new chat",
+  ])
+  return greetings.has(clean) || clean.length <= 2
+}
+
+function titleFromQuestion(question: string): string {
+  let clean = question.trim().replace(/\s+/g, " ")
+
+  // Retirer les salutations et préambules d'en-tête (ex: "Bonjour, où sont les cours ?" -> "Où sont les cours ?")
+  clean = clean
+    .replace(
+      /^(?:bonjour|bonsoir|salut|hello|hi|hey|salam(?:\s+al[ae]yk(?:oum|om)?)?|s'il\s*vous\s*pla[iî]t|svp|merci|dites[- ]moi|je\s*(?:voudrais|veux)\s*savoir)\s*[,:;-]?\s*/i,
+      "",
+    )
+    .trim()
+
+  if (!clean) {
+    clean = question.trim()
+  }
+
+  // Mettre la première lettre en majuscule
+  clean = clean.charAt(0).toUpperCase() + clean.slice(1)
+
+  // Tronquage intelligent sans couper un mot en plein milieu (max 48 caractères)
+  if (clean.length > 48) {
+    const cut = clean.slice(0, 45)
+    const lastSpace = cut.lastIndexOf(" ")
+    if (lastSpace > 24) {
+      return `${cut.slice(0, lastSpace).trimEnd()}…`
+    }
+    return `${cut.trimEnd()}…`
+  }
+
+  return clean
 }
 
 function isConversation(value: unknown): value is Conversation {
@@ -271,9 +338,17 @@ export function AskEServiceApp() {
         updatedAt: now,
         messages: [],
       }
-      const title = base.messages.some((message) => message.role === "user")
-        ? base.title
-        : titleFromQuestion(question)
+      const candidateTitle = titleFromQuestion(question)
+      const hasMeaningfulTitle =
+        base.messages.some((message) => message.role === "user") &&
+        !isGreetingOrGeneric(base.title)
+
+      const title =
+        hasMeaningfulTitle
+          ? base.title
+          : isGreetingOrGeneric(candidateTitle) && base.messages.some((message) => message.role === "user")
+            ? base.title
+            : candidateTitle
       const updated: Conversation = {
         ...base,
         title,
