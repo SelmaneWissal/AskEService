@@ -8,3 +8,21 @@ datasources:
     url: http://prometheus:9090
     isDefault: true
     editable: false
+
+  - name: PostgreSQL
+    uid: PostgreSQL
+    type: postgres
+    access: proxy
+    url: postgres:5432
+    user: askeservice
+    secureJsonData:
+      password: askeservice_password
+    jsonData:
+      database: askeservice_db
+      sslmode: disable
+      maxOpenConns: 5
+      maxIdleConns: 2
+      connMaxLifetime: 14400
+      postgresVersion: 1600
+    isDefault: false
+    editable: false
