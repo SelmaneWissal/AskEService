@@ -55,6 +55,21 @@ export async function sendFeedback(payload: FeedbackRequest): Promise<void> {
   }
 }
 
+export async function updateFeedbackComment(payload: {
+  request_id: string
+  comment: string
+}): Promise<void> {
+  try {
+    await fetch(`${API_BASE_URL}/feedback`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+  } catch {
+    // Ignore feedback errors silently
+  }
+}
+
 export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api/v1"
 ).replace(/\/$/, "")

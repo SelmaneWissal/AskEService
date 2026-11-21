@@ -11,7 +11,7 @@ from starlette.responses import Response
 from backend.api.routes import router
 from backend.core.config import settings
 from backend.core.index_bootstrap import ensure_chroma_index
-from backend.core.telemetry import JSONLogFormatter, set_request_id
+from backend.core.telemetry import JSONLogFormatter, ensure_user_feedback_table, set_request_id
 
 log_format = os.getenv("LOG_FORMAT", "text").lower()
 if log_format == "json":
@@ -42,6 +42,11 @@ async def lifespan(app: FastAPI):
             logger.warning("Index ChromaDB absent : %s", settings.chroma_path)
     except Exception as exc:
         logger.error("Préparation de l'index ChromaDB impossible : %s", exc)
+
+    try:
+        ensure_user_feedback_table()
+    except Exception as exc:
+        logger.warning("Table des feedbacks indisponible au démarrage : %s", exc)
 
     if settings.environment.lower() != "production":
         try:

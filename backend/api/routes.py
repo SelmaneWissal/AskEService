@@ -8,6 +8,7 @@ from backend.api.schemas import (
     AskResponse,
     FeedbackRequest,
     FeedbackResponse,
+    FeedbackUpdateRequest,
     HealthResponse,
 )
 from backend.core.config import Settings, get_settings
@@ -16,6 +17,7 @@ from backend.core.telemetry import (
     get_user_feedbacks,
     save_user_feedback,
     set_request_id,
+    update_user_feedback_comment,
 )
 from backend.services.llm import LLMError, LLMNotConfiguredError
 from backend.services.rag import RAGError, RAGService
@@ -95,6 +97,22 @@ def submit_feedback(payload: FeedbackRequest) -> FeedbackResponse:
         status=result.get("status", "saved"),
         request_id=payload.request_id,
         id=result.get("id"),
+        storage=result.get("storage"),
+    )
+
+
+@router.patch("/feedback", response_model=FeedbackResponse, tags=["monitoring"])
+def update_feedback(payload: FeedbackUpdateRequest) -> FeedbackResponse:
+    """Ajoute un commentaire à un feedback existant sans créer de doublon."""
+    result = update_user_feedback_comment(
+        request_id=payload.request_id,
+        comment=payload.comment,
+    )
+    if result.get("status") == "error":
+        raise HTTPException(status_code=500, detail="Mise à jour du feedback impossible")
+    return FeedbackResponse(
+        status=result.get("status", "updated"),
+        request_id=payload.request_id,
         storage=result.get("storage"),
     )
 

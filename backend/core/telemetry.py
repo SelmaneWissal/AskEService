@@ -130,6 +130,18 @@ class JSONLogFormatter(logging.Formatter):
 
 SQLITE_FEEDBACK_PATH = os.path.join("data", "user_feedbacks.sqlite3")
 
+POSTGRES_FEEDBACK_DDL = """
+CREATE TABLE IF NOT EXISTS user_feedbacks (
+    id SERIAL PRIMARY KEY,
+    request_id VARCHAR(100) NOT NULL,
+    rating VARCHAR(20) NOT NULL,
+    comment TEXT,
+    question TEXT,
+    answer TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+"""
+
 _pg_engine = None
 
 
@@ -171,6 +183,53 @@ def _init_sqlite_feedback_db():
         conn.commit()
 
 
+def ensure_user_feedback_table() -> None:
+    """Crée la table des feedbacks au démarrage pour que Grafana puisse la requêter immédiatement."""
+    if os.getenv("POSTGRES_HOST"):
+        try:
+            from sqlalchemy import text
+
+            with _get_pg_engine().begin() as conn:
+                conn.execute(text(POSTGRES_FEEDBACK_DDL))
+            return
+        except Exception as exc:
+            logger.warning("Impossible de créer la table de feedbacks PostgreSQL : %s", exc)
+    _init_sqlite_feedback_db()
+
+
+def update_user_feedback_comment(request_id: str, comment: str) -> dict[str, Any]:
+    """Associe un commentaire au feedback déjà enregistré pour une requête donnée."""
+    if os.getenv("POSTGRES_HOST"):
+        try:
+            from sqlalchemy import text
+
+            with _get_pg_engine().begin() as conn:
+                result = conn.execute(
+                    text("UPDATE user_feedbacks SET comment = :comment WHERE request_id = :req_id"),
+                    {"comment": comment, "req_id": request_id},
+                )
+                updated = result.rowcount
+            if updated:
+                return {"status": "updated", "storage": "postgresql", "request_id": request_id}
+        except Exception as exc:
+            logger.warning("Échec de mise à jour du commentaire PostgreSQL : %s", exc)
+
+    try:
+        _init_sqlite_feedback_db()
+        with sqlite3.connect(SQLITE_FEEDBACK_PATH) as conn:
+            cur = conn.execute(
+                "UPDATE user_feedbacks SET comment = ? WHERE request_id = ?",
+                (comment, request_id),
+            )
+            conn.commit()
+            updated = cur.rowcount
+        if updated:
+            return {"status": "updated", "storage": "sqlite", "request_id": request_id}
+    except Exception as exc:
+        logger.error("Impossible de mettre à jour le commentaire du feedback : %s", exc)
+    return {"status": "error", "request_id": request_id}
+
+
 def save_user_feedback(
     request_id: str,
     rating: str,
@@ -188,21 +247,7 @@ def save_user_feedback(
             from sqlalchemy import text
 
             with _get_pg_engine().connect() as conn:
-                conn.execute(
-                    text(
-                        """
-                        CREATE TABLE IF NOT EXISTS user_feedbacks (
-                            id SERIAL PRIMARY KEY,
-                            request_id VARCHAR(100) NOT NULL,
-                            rating VARCHAR(20) NOT NULL,
-                            comment TEXT,
-                            question TEXT,
-                            answer TEXT,
-                            created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-                        );
-                        """
-                    )
-                )
+                conn.execute(text(POSTGRES_FEEDBACK_DDL))
                 conn.execute(
                     text(
                         """

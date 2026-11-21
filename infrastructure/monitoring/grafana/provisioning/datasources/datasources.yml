@@ -16,7 +16,7 @@ datasources:
     url: postgres:5432
     user: askeservice
     secureJsonData:
-      password: askeservice_password
+      password: ${POSTGRES_PASSWORD}
     jsonData:
       database: askeservice_db
       sslmode: disable

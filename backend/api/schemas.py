@@ -9,7 +9,7 @@ class ChatMessagePayload(BaseModel):
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
     top_k: int | None = Field(default=None, ge=1, le=10)
-    history: list[ChatMessagePayload] = Field(default_factory=list)
+    history: list[ChatMessagePayload] = Field(default_factory=list, max_length=20)
 
 
 class Source(BaseModel):
@@ -35,6 +35,11 @@ class FeedbackRequest(BaseModel):
     comment: str | None = Field(default=None, max_length=1000)
     question: str | None = Field(default=None, max_length=1000)
     answer: str | None = Field(default=None, max_length=4000)
+
+
+class FeedbackUpdateRequest(BaseModel):
+    request_id: str = Field(min_length=1, max_length=100)
+    comment: str = Field(min_length=1, max_length=1000)
 
 
 class FeedbackResponse(BaseModel):

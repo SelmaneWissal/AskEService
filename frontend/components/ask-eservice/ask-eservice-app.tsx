@@ -22,7 +22,14 @@ import { ChatSidebar, type BackendStatus } from "@/components/ask-eservice/chat-
 import { WelcomeScreen } from "@/components/ask-eservice/welcome-screen"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { API_BASE_URL, askQuestion, checkHealth, sendFeedback, type HealthResponse } from "@/lib/api"
+import {
+  API_BASE_URL,
+  askQuestion,
+  checkHealth,
+  sendFeedback,
+  updateFeedbackComment,
+  type HealthResponse,
+} from "@/lib/api"
 import type { ChatMessage, Conversation } from "@/lib/chat-types"
 import { t, type Language, type Theme } from "@/lib/i18n"
 
@@ -469,12 +476,15 @@ export function AskEServiceApp() {
     const targetChat = conversations.find((c) => c.id === activeConversationId)
     const msg = targetChat?.messages.find((m) => m.id === messageId)
     if (msg?.requestId) {
-      void sendFeedback({
-        request_id: msg.requestId,
-        rating,
-        comment: comment || null,
-        answer: msg.content.slice(0, 1000),
-      })
+      if (comment) {
+        void updateFeedbackComment({ request_id: msg.requestId, comment })
+      } else {
+        void sendFeedback({
+          request_id: msg.requestId,
+          rating,
+          answer: msg.content.slice(0, 1000),
+        })
+      }
     }
   }
 

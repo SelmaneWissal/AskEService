@@ -1,4 +1,5 @@
 import logging
+import uuid
 
 from fastapi.testclient import TestClient
 
@@ -65,6 +66,32 @@ def test_feedback_submission_and_retrieval() -> None:
     feedbacks = get_res.json()
     assert isinstance(feedbacks, list)
     assert any(f["request_id"] == "req-obs-test-01" for f in feedbacks)
+
+
+def test_feedback_comment_update_does_not_create_duplicate() -> None:
+    req_id = f"req-comment-{uuid.uuid4()}"
+    post_res = client.post("/api/v1/feedback", json={"request_id": req_id, "rating": "thumbs_down"})
+    assert post_res.status_code == 200
+
+    patch_res = client.patch(
+        "/api/v1/feedback", json={"request_id": req_id, "comment": "Date erronée"}
+    )
+    assert patch_res.status_code == 200
+    assert patch_res.json()["status"] == "updated"
+
+    feedbacks = client.get("/api/v1/feedback?limit=50").json()
+    matches = [f for f in feedbacks if f["request_id"] == req_id]
+    assert len(matches) == 1
+    assert matches[0]["comment"] == "Date erronée"
+
+
+def test_history_length_is_limited() -> None:
+    payload = {
+        "question": "Bonjour",
+        "history": [{"role": "user", "content": "Question"}] * 21,
+    }
+    response = client.post("/api/v1/ask", json=payload)
+    assert response.status_code == 422
 
 
 def test_json_log_formatter() -> None:
