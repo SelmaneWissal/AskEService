@@ -23,7 +23,6 @@ from pathlib import Path
 from typing import Any
 
 from backend.core.config import Settings
-from backend.services.prompt import NOT_FOUND_ANSWER
 from backend.services.rag import RAGService
 
 logger = logging.getLogger(__name__)
@@ -204,9 +203,8 @@ def evaluate_response(test: GenerationTestCase, response: Any) -> TestResult:
         reasons.append(f"Mots-clés factuels manquants : {missing_keywords}")
 
     # 4. Vérification anti-hallucination pour le hors-scope
-    if test.category == "out_of_scope":
-        if response.found or len(sources) > 0:
-            reasons.append("Hallucination ou sources non masquées pour une question hors scope")
+    if test.category == "out_of_scope" and (response.found or len(sources) > 0):
+        reasons.append("Hallucination ou sources non masquées pour une question hors scope")
 
     acceptable = len(reasons) == 0
 
