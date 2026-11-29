@@ -537,13 +537,16 @@ export function AskEServiceApp() {
             </Button>
             <span className="hidden h-5 w-px bg-border sm:block" />
             <div className="flex min-w-0 items-center gap-2.5">
-              <Image
-                src="/icon-192.png"
-                alt="AskEService"
-                width={28}
-                height={28}
-                className="size-7 rounded-lg object-contain"
-              />
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white p-0.5 shadow-sm border border-border/40 overflow-hidden">
+                <Image
+                  src="/ensah-logo.png"
+                  alt="Logo ENSAH"
+                  width={24}
+                  height={24}
+                  className="size-full object-contain"
+                  priority
+                />
+              </div>
               <span className="truncate text-sm font-bold tracking-tight text-foreground sm:text-[0.95rem]">
                 Ask<span className="text-sky-500">E</span>Service
               </span>

@@ -359,11 +359,12 @@ class RAGService:
                         title=chunk.title,
                         url=chunk.url,
                         score=hybrid_score,
+                        date=chunk.date,
                     )
                 )
 
-            # Tri par score hybride décroissant et sélection du top-k
-            fused_chunks.sort(key=lambda c: c.score or 0.0, reverse=True)
+            # Tri par score hybride décroissant (avec récence en critère secondaire si égalité)
+            fused_chunks.sort(key=lambda c: (c.score or 0.0, c.date or ""), reverse=True)
             return fused_chunks[:k]
 
         except RAGError:
@@ -386,6 +387,10 @@ class RAGService:
                 continue
             metadata = metadata or {}
             score = None if distance is None else round(1 - float(distance), 4)
+            date_val = (
+                metadata.get("date") or metadata.get("event_date") or metadata.get("collected_at")
+            )
+            date_str = str(date_val).strip() if date_val else None
             chunks.append(
                 RetrievedChunk(
                     chunk_id=str(metadata.get("chunk_id") or chunk_id),
@@ -393,6 +398,7 @@ class RAGService:
                     title=str(metadata.get("title") or ""),
                     url=str(metadata.get("source_url") or metadata.get("url") or ""),
                     score=score,
+                    date=date_str,
                 )
             )
         return chunks
