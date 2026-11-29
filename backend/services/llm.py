@@ -12,7 +12,7 @@ class GeminiLLM:
         api_key: str | None,
         model: str = "gemini-3.5-flash",
         temperature: float = 0.0,
-        max_output_tokens: int = 1024,
+        max_output_tokens: int = 2048,
     ) -> None:
         self.api_key = api_key
         self.model = model
@@ -48,6 +48,7 @@ class GeminiLLM:
                 config=types.GenerateContentConfig(
                     temperature=self.temperature,
                     max_output_tokens=self.max_output_tokens,
+                    thinking_config=types.ThinkingConfig(thinking_budget=0),
                 ),
             )
         except Exception as exc:

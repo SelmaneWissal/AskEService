@@ -8,3 +8,4 @@ class RetrievedChunk:
     title: str
     url: str
     score: float | None = None
+    date: str | None = None

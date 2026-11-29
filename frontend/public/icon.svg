@@ -1,26 +1,18 @@
-<svg width="180" height="180" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg width="200" height="200" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
   <style>
-    @media (prefers-color-scheme: light) {
-      .background { fill: black; }
-      .foreground { fill: white; }
-    }
+    .bubble { fill: #155DFC; }
+    .sparkle { fill: #0EA5E9; }
     @media (prefers-color-scheme: dark) {
-      .background { fill: white; }
-      .foreground { fill: black; }
+      .bubble { fill: #498BFF; }
+      .sparkle { fill: #38BDF8; }
     }
   </style>
-  <g clip-path="url(#clip0_7960_43945)">
-    <rect class="background" width="180" height="180" rx="37" />
-    <g style="transform: scale(95%); transform-origin: center">
-      <path class="foreground"
-        d="M101.141 53H136.632C151.023 53 162.689 64.6662 162.689 79.0573V112.904H148.112V79.0573C148.112 78.7105 148.098 78.3662 148.072 78.0251L112.581 112.898C112.701 112.902 112.821 112.904 112.941 112.904H148.112V126.672H112.941C98.5504 126.672 86.5638 114.891 86.5638 100.5V66.7434H101.141V100.5C101.141 101.15 101.191 101.792 101.289 102.422L137.56 66.7816C137.255 66.7563 136.945 66.7434 136.632 66.7434H101.141V53Z" />
-      <path class="foreground"
-        d="M65.2926 124.136L14 66.7372H34.6355L64.7495 100.436V66.7372H80.1365V118.47C80.1365 126.278 70.4953 129.958 65.2926 124.136Z" />
-    </g>
-  </g>
-  <defs>
-    <clipPath id="clip0_7960_43945">
-      <rect width="180" height="180" fill="white" />
-    </clipPath>
-  </defs>
+  <!-- Speech Bubble Body -->
+  <path class="bubble" d="M42 34C30.9543 34 22 42.9543 22 54V122C22 133.046 30.9543 142 42 142H58V166L82 142H146C157.046 142 166 133.046 166 122V54C166 42.9543 157.046 34 146 34H42Z" fill="#155DFC"/>
+
+  <!-- Letter A -->
+  <path d="M82.5 60H105.5L128 126H111.5L106.5 110.5H81.5L76.5 126H60L82.5 60ZM94 77.5L85.5 99H102.5L94 77.5Z" fill="white"/>
+
+  <!-- Sparkle top-right -->
+  <path class="sparkle" d="M166 14C166 28 178 30 190 30C178 30 166 32 166 46C166 32 154 30 142 30C154 30 166 28 166 14Z" fill="#0EA5E9"/>
 </svg>

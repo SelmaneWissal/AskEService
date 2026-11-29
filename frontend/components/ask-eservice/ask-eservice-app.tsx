@@ -22,7 +22,14 @@ import { ChatSidebar, type BackendStatus } from "@/components/ask-eservice/chat-
 import { WelcomeScreen } from "@/components/ask-eservice/welcome-screen"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { API_BASE_URL, askQuestion, checkHealth, type HealthResponse } from "@/lib/api"
+import {
+  API_BASE_URL,
+  askQuestion,
+  checkHealth,
+  sendFeedback,
+  updateFeedbackComment,
+  type HealthResponse,
+} from "@/lib/api"
 import type { ChatMessage, Conversation } from "@/lib/chat-types"
 import { t, type Language, type Theme } from "@/lib/i18n"
 
@@ -36,9 +43,76 @@ function createId() {
   return crypto.randomUUID()
 }
 
-function titleFromQuestion(question: string) {
-  const compact = question.trim().replace(/\s+/g, " ")
-  return compact.length > 54 ? `${compact.slice(0, 51).trimEnd()}…` : compact
+function isGreetingOrGeneric(text: string): boolean {
+  const clean = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?…,:;\-_/\\()]+/g, " ")
+    .trim()
+  const greetings = new Set([
+    "salam",
+    "salut",
+    "bonjour",
+    "bonsoir",
+    "coucou",
+    "hello",
+    "hi",
+    "hii",
+    "hiii",
+    "hey",
+    "kidayr",
+    "labas",
+    "chokran",
+    "merci",
+    "thanks",
+    "ok",
+    "d accord",
+    "daccord",
+    "svp",
+    "مرحبا",
+    "أهلا",
+    "اهلا",
+    "سلام",
+    "السلام عليكم",
+    "صباح الخير",
+    "مساء الخير",
+    "شكرا",
+    "nouvelle conversation",
+    "new conversation",
+    "new chat",
+  ])
+  return greetings.has(clean) || clean.length <= 2
+}
+
+function titleFromQuestion(question: string): string {
+  let clean = question.trim().replace(/\s+/g, " ")
+
+  // Retirer les salutations et préambules d'en-tête (ex: "Bonjour, où sont les cours ?" -> "Où sont les cours ?")
+  clean = clean
+    .replace(
+      /^(?:bonjour|bonsoir|salut|hello|hi|hey|salam(?:\s+al[ae]yk(?:oum|om)?)?|s'il\s*vous\s*pla[iî]t|svp|merci|dites[- ]moi|je\s*(?:voudrais|veux)\s*savoir)\s*[,:;-]?\s*/i,
+      "",
+    )
+    .trim()
+
+  if (!clean) {
+    clean = question.trim()
+  }
+
+  // Mettre la première lettre en majuscule
+  clean = clean.charAt(0).toUpperCase() + clean.slice(1)
+
+  // Tronquage intelligent sans couper un mot en plein milieu (max 48 caractères)
+  if (clean.length > 48) {
+    const cut = clean.slice(0, 45)
+    const lastSpace = cut.lastIndexOf(" ")
+    if (lastSpace > 24) {
+      return `${cut.slice(0, lastSpace).trimEnd()}…`
+    }
+    return `${cut.trimEnd()}…`
+  }
+
+  return clean
 }
 
 function isConversation(value: unknown): value is Conversation {
@@ -256,6 +330,12 @@ export function AskEServiceApp() {
       createdAt: now,
     }
 
+    const currentChat = conversations.find((conversation) => conversation.id === targetId)
+    const history = (currentChat?.messages ?? [])
+      .filter((message) => !message.error && message.content)
+      .slice(-6)
+      .map((message) => ({ role: message.role, content: message.content }))
+
     setConversations((current) => {
       const existing = current.find((conversation) => conversation.id === targetId)
       const base: Conversation = existing ?? {
@@ -265,9 +345,17 @@ export function AskEServiceApp() {
         updatedAt: now,
         messages: [],
       }
-      const title = base.messages.some((message) => message.role === "user")
-        ? base.title
-        : titleFromQuestion(question)
+      const candidateTitle = titleFromQuestion(question)
+      const hasMeaningfulTitle =
+        base.messages.some((message) => message.role === "user") &&
+        !isGreetingOrGeneric(base.title)
+
+      const title =
+        hasMeaningfulTitle
+          ? base.title
+          : isGreetingOrGeneric(candidateTitle) && base.messages.some((message) => message.role === "user")
+            ? base.title
+            : candidateTitle
       const updated: Conversation = {
         ...base,
         title,
@@ -285,7 +373,7 @@ export function AskEServiceApp() {
 
     try {
       const response = await askQuestion(
-        { question, top_k: topK },
+        { question, top_k: topK, history },
         controller.signal,
         language,
       )
@@ -298,6 +386,8 @@ export function AskEServiceApp() {
         found: response.found,
         model: response.model,
         warning: response.warning,
+        requestId: response.request_id,
+        latencyMs: response.latency_ms,
       }
       setConversations((current) =>
         current.map((conversation) =>
@@ -365,6 +455,39 @@ export function AskEServiceApp() {
     setGeneratingChatId(null)
   }
 
+  function handleFeedback(
+    messageId: string,
+    rating: "thumbs_up" | "thumbs_down",
+    comment?: string,
+  ) {
+    setConversations((current) =>
+      current.map((chat) => {
+        if (chat.id !== activeConversationId) return chat
+        return {
+          ...chat,
+          messages: chat.messages.map((m) =>
+            m.id === messageId
+              ? { ...m, feedback: rating, feedbackComment: comment ?? m.feedbackComment }
+              : m,
+          ),
+        }
+      }),
+    )
+    const targetChat = conversations.find((c) => c.id === activeConversationId)
+    const msg = targetChat?.messages.find((m) => m.id === messageId)
+    if (msg?.requestId) {
+      if (comment) {
+        void updateFeedbackComment({ request_id: msg.requestId, comment })
+      } else {
+        void sendFeedback({
+          request_id: msg.requestId,
+          rating,
+          answer: msg.content.slice(0, 1000),
+        })
+      }
+    }
+  }
+
   const messages = activeConversation?.messages ?? []
 
   return (
@@ -413,8 +536,8 @@ export function AskEServiceApp() {
               </span>
             </Button>
             <span className="hidden h-5 w-px bg-border sm:block" />
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white p-0.5 shadow-sm border border-border/40 overflow-hidden">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white p-0.5 shadow-sm border border-border/40 overflow-hidden">
                 <Image
                   src="/ensah-logo.png"
                   alt="Logo ENSAH"
@@ -423,11 +546,11 @@ export function AskEServiceApp() {
                   className="size-full object-contain"
                   priority
                 />
+              </div>
+              <span className="truncate text-sm font-bold tracking-tight text-foreground sm:text-[0.95rem]">
+                Ask<span className="text-sky-500">E</span>Service
               </span>
-              <span className="truncate text-sm font-semibold text-foreground sm:text-[0.925rem]">
-                AskEService
-              </span>
-              <span className="hidden rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[0.68rem] font-medium text-primary sm:inline-flex">
+              <span className="hidden rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[0.68rem] font-medium text-primary sm:inline-flex">
                 Gemini 3.5
               </span>
             </div>
@@ -485,7 +608,12 @@ export function AskEServiceApp() {
             >
               <div className="mx-auto flex w-full max-w-3xl flex-col gap-7 px-4 py-8 sm:px-8 sm:py-10">
                 {messages.map((message) => (
-                  <ChatMessageView key={message.id} message={message} language={language} />
+                  <ChatMessageView
+                    key={message.id}
+                    message={message}
+                    language={language}
+                    onFeedback={handleFeedback}
+                  />
                 ))}
                 {showLoadingMessage && <AssistantLoadingMessage language={language} />}
                 {requestIsRunning && !showLoadingMessage && (

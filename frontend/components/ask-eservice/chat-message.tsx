@@ -1,11 +1,15 @@
 import { useState } from "react"
+import Image from "next/image"
 import {
   AlertCircle,
   Check,
   Copy,
   ExternalLink,
   FileText,
+  MessageSquare,
   Sparkles,
+  ThumbsDown,
+  ThumbsUp,
 } from "lucide-react"
 import {
   Accordion,
@@ -28,6 +32,7 @@ import {
 import { AnswerMarkdown } from "@/components/ask-eservice/answer-markdown"
 import type { ChatMessage } from "@/lib/chat-types"
 import { t, type Language } from "@/lib/i18n"
+import { cn } from "@/lib/utils"
 
 function formatTime(value: string, language: Language) {
   const date = new Date(value)
@@ -55,11 +60,20 @@ function relevancePercent(score: number) {
 export function ChatMessageView({
   message,
   language,
+  onFeedback,
 }: {
   message: ChatMessage
   language: Language
+  onFeedback?: (
+    messageId: string,
+    rating: "thumbs_up" | "thumbs_down",
+    comment?: string,
+  ) => void
 }) {
   const [copied, setCopied] = useState(false)
+  const [showCommentInput, setShowCommentInput] = useState(false)
+  const [commentText, setCommentText] = useState(message.feedbackComment ?? "")
+  const [commentSubmitted, setCommentSubmitted] = useState(false)
 
   if (message.role === "user") {
     return (
@@ -99,8 +113,14 @@ export function ChatMessageView({
 
   return (
     <Message align="start" className="items-start">
-      <MessageAvatar className="mt-0.5 size-8 self-start rounded-xl bg-primary/10 text-primary">
-        <Sparkles aria-hidden="true" className="size-4" />
+      <MessageAvatar className="mt-0.5 size-8 self-start rounded-xl overflow-hidden bg-primary/10 p-0.5 shadow-sm shadow-primary/10">
+        <Image
+          src="/icon-192.png"
+          alt="AskEService"
+          width={32}
+          height={32}
+          className="size-full object-contain"
+        />
       </MessageAvatar>
       <MessageContent className="gap-2">
         <MessageHeader className="gap-2 px-0 text-[0.72rem]">
@@ -200,7 +220,7 @@ export function ChatMessageView({
               </Accordion>
             )}
 
-            <MessageFooter className="gap-1 px-0">
+            <MessageFooter className="gap-1 px-0 items-center">
               <Button
                 type="button"
                 variant="ghost"
@@ -213,7 +233,140 @@ export function ChatMessageView({
                 {copied ? <Check data-icon="inline-start" /> : <Copy data-icon="inline-start" />}
                 {copied ? t(language, "copied") : t(language, "copy")}
               </Button>
+
+              <div className="flex items-center gap-0.5 ml-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className={cn(
+                    "h-7 w-7 p-0 text-muted-foreground hover:text-foreground",
+                    message.feedback === "thumbs_up" && "text-emerald-600 hover:text-emerald-700 bg-emerald-500/10",
+                  )}
+                  onClick={() => {
+                    if (!message.feedback) {
+                      onFeedback?.(message.id, "thumbs_up")
+                      setShowCommentInput(true)
+                    }
+                  }}
+                  aria-label={t(language, "thumbsUp")}
+                  title={t(language, "thumbsUp")}
+                  disabled={!!message.feedback && !showCommentInput}
+                >
+                  <ThumbsUp className="size-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className={cn(
+                    "h-7 w-7 p-0 text-muted-foreground hover:text-foreground",
+                    message.feedback === "thumbs_down" && "text-rose-600 hover:text-rose-700 bg-rose-500/10",
+                  )}
+                  onClick={() => {
+                    if (!message.feedback) {
+                      onFeedback?.(message.id, "thumbs_down")
+                      setShowCommentInput(true)
+                    }
+                  }}
+                  aria-label={t(language, "thumbsDown")}
+                  title={t(language, "thumbsDown")}
+                  disabled={!!message.feedback && !showCommentInput}
+                >
+                  <ThumbsDown className="size-3.5" />
+                </Button>
+
+                {message.feedback && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                    onClick={() => setShowCommentInput((prev) => !prev)}
+                    aria-label={t(language, "addCommentPrompt")}
+                    title={t(language, "addCommentPrompt")}
+                  >
+                    <MessageSquare className="size-3.5" />
+                  </Button>
+                )}
+              </div>
+
+              {message.feedback && !showCommentInput && (
+                <span className="text-[0.68rem] text-muted-foreground italic ml-1">
+                  {commentSubmitted || message.feedbackComment
+                    ? t(language, "commentSent")
+                    : t(language, "feedbackSent")}
+                </span>
+              )}
+
+              {typeof message.latencyMs === "number" && (
+                <span className="text-[0.65rem] text-muted-foreground/60 ml-auto">
+                  {message.latencyMs} ms
+                </span>
+              )}
             </MessageFooter>
+
+            {showCommentInput && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (commentText.trim() && message.feedback) {
+                    onFeedback?.(message.id, message.feedback, commentText.trim())
+                    setCommentSubmitted(true)
+                  }
+                  setShowCommentInput(false)
+                }}
+                className="mt-2 flex w-full max-w-xl flex-col gap-2 rounded-xl border border-border/80 bg-muted/30 p-2.5 text-xs animate-in fade-in duration-200"
+              >
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor={`comment-${message.id}`}
+                    className="text-[0.72rem] font-medium text-foreground"
+                  >
+                    {t(language, "addCommentPrompt")}
+                  </label>
+                  <span className="text-[0.65rem] text-muted-foreground">
+                    {commentText.length}/500
+                  </span>
+                </div>
+                <textarea
+                  id={`comment-${message.id}`}
+                  rows={2}
+                  maxLength={500}
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  placeholder={t(language, "commentPlaceholder")}
+                  className="w-full resize-none rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                  autoFocus
+                />
+                <div className="flex items-center justify-end gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-2 text-[0.68rem] text-muted-foreground hover:text-foreground"
+                    onClick={() => setShowCommentInput(false)}
+                  >
+                    {t(language, "skipComment")}
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="default"
+                    size="sm"
+                    disabled={!commentText.trim()}
+                    className="h-6 gap-1 px-2.5 text-[0.68rem]"
+                  >
+                    {t(language, "sendComment")}
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {message.feedbackComment && !showCommentInput && (
+              <p className="mt-1 text-[0.7rem] text-muted-foreground italic border-l-2 border-primary/40 pl-2">
+                &ldquo;{message.feedbackComment}&rdquo;
+              </p>
+            )}
           </>
         )}
       </MessageContent>
@@ -224,8 +377,14 @@ export function ChatMessageView({
 export function AssistantLoadingMessage({ language }: { language: Language }) {
   return (
     <Message align="start" className="items-start" aria-live="polite">
-      <MessageAvatar className="mt-0.5 size-8 self-start rounded-xl bg-primary/10 text-primary">
-        <Sparkles aria-hidden="true" className="size-4" />
+      <MessageAvatar className="mt-0.5 size-8 self-start rounded-xl overflow-hidden bg-primary/10 p-0.5 shadow-sm shadow-primary/10">
+        <Image
+          src="/icon-192.png"
+          alt="AskEService"
+          width={32}
+          height={32}
+          className="size-full object-contain animate-pulse"
+        />
       </MessageAvatar>
       <MessageContent className="gap-2">
         <MessageHeader className="px-0 text-[0.72rem]">

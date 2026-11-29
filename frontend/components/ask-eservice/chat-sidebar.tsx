@@ -133,7 +133,7 @@ export function ChatSidebar({
           className="flex items-center gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={`AskEService, ${t(language, "newConversation").toLocaleLowerCase(language === "fr" ? "fr-FR" : "en-US")}`}
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-white p-0.5 shadow-sm border border-border/40 overflow-hidden">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-white p-0.5 shadow-sm border border-border/40 overflow-hidden">
             <Image
               src="/ensah-logo.png"
               alt="Logo ENSAH"
@@ -142,10 +142,15 @@ export function ChatSidebar({
               className="size-full object-contain"
               priority
             />
-          </span>
-          <span className="text-[0.95rem] font-semibold tracking-tight text-card-foreground">
-            AskEService
-          </span>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-[0.95rem] font-bold tracking-tight text-foreground">
+              Ask<span className="text-sky-500">E</span>Service
+            </span>
+            <span className="text-[0.62rem] font-medium tracking-wider text-muted-foreground uppercase">
+              ENSAH
+            </span>
+          </div>
         </button>
         <Button
           type="button"

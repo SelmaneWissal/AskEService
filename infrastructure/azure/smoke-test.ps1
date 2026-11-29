@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$BaseUrl,
@@ -59,4 +59,17 @@ Write-Host "Réponse reçue avec $($sources.Count) source(s)."
 foreach ($source in $sources) {
     Write-Host " - $($source.title) : $($source.url)"
 }
+
+Write-Host "Vérification des métriques de monitoring (/metrics)..."
+try {
+    $metrics = Invoke-WebRequest -Uri "$BaseUrl/metrics" -Method Get -TimeoutSec 30
+    if ($metrics.StatusCode -eq 200 -and $metrics.Content -match "askeservice_rag_requests_total") {
+        Write-Host "Métriques Prometheus opérationnelles (HTTP 200)."
+    } else {
+        Write-Warning "Endpoint /metrics accessible mais contenu inattendu."
+    }
+} catch {
+    Write-Warning "Endpoint /metrics non accessible sur l'URL publique (normal si réservé au réseau interne)."
+}
+
 Write-Host "Smoke test réussi."

@@ -7,3 +7,5 @@ google-genai>=1.0
 sqlalchemy>=2.0
 psycopg2-binary>=2.9
 requests>=2.32
+prometheus-client>=0.20
+prometheus-fastapi-instrumentator>=7.0

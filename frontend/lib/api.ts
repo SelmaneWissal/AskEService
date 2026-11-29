@@ -14,9 +14,15 @@ export interface Source {
   score?: number | null
 }
 
+export interface HistoryMessage {
+  role: "user" | "assistant"
+  content: string
+}
+
 export interface AskRequest {
   question: string
   top_k?: number
+  history?: HistoryMessage[]
 }
 
 export interface AskResponse {
@@ -25,6 +31,43 @@ export interface AskResponse {
   found: boolean
   model?: string | null
   warning?: string | null
+  request_id?: string | null
+  latency_ms?: number | null
+}
+
+export interface FeedbackRequest {
+  request_id: string
+  rating: "thumbs_up" | "thumbs_down"
+  comment?: string | null
+  question?: string | null
+  answer?: string | null
+}
+
+export async function sendFeedback(payload: FeedbackRequest): Promise<void> {
+  try {
+    await fetch(`${API_BASE_URL}/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+  } catch {
+    // Ignore feedback errors silently
+  }
+}
+
+export async function updateFeedbackComment(payload: {
+  request_id: string
+  comment: string
+}): Promise<void> {
+  try {
+    await fetch(`${API_BASE_URL}/feedback`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+  } catch {
+    // Ignore feedback errors silently
+  }
 }
 
 export const API_BASE_URL = (
