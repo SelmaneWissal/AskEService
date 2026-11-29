@@ -34,7 +34,8 @@ def build_system_rules(current_date: str | None = None) -> str:
 Date d'aujourd'hui : {today_str}
 
 Règles :
-- Réponds à partir des extraits documentaires fournis et de l'historique de la conversation.
+- Réponds UNIQUEMENT et STRICTEMENT à partir des extraits documentaires fournis et de l'historique pertinent.
+- Interdiction absolue d'inventer : Ne mentionne AUCUN nom d'enseignant, aucun module, aucune filière, aucune salle et aucune date qui ne figure pas textuellement dans les extraits ci-dessous.
 - Si l'information demandée n'est présente ni dans les extraits ni dans l'historique, réponds exactement : « Information non trouvée dans les sources disponibles. »
 - Temporalité : Si la question porte sur un événement à venir ou en cours (séance, examen, rattrapage, date limite) et que les extraits officiels ne mentionnent qu'une date déjà passée par rapport à aujourd'hui ({today_str}), précise clairement que cet avis officiel concerne une date antérieure déjà passée et qu'aucun nouvel avis n'a été publié à ce jour.
 - Fournis des réponses utiles, précises et cite clairement les démarches et liens officiels mentionnés.

@@ -391,12 +391,19 @@ class RAGService:
                 metadata.get("date") or metadata.get("event_date") or metadata.get("collected_at")
             )
             date_str = str(date_val).strip() if date_val else None
+            cid = str(metadata.get("chunk_id") or chunk_id)
+            raw_url = str(metadata.get("source_url") or metadata.get("url") or "").strip()
+            if not raw_url:
+                m_match = re.match(r"^notice_(\d+)", cid)
+                if m_match:
+                    raw_url = f"https://ensah.ma/apps/eservices/internal/members/common/newsDetails.php?idNews={m_match.group(1)}"
+
             chunks.append(
                 RetrievedChunk(
-                    chunk_id=str(metadata.get("chunk_id") or chunk_id),
+                    chunk_id=cid,
                     text=str(document),
                     title=str(metadata.get("title") or ""),
-                    url=str(metadata.get("source_url") or metadata.get("url") or ""),
+                    url=raw_url,
                     score=score,
                     date=date_str,
                 )
