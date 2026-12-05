@@ -433,30 +433,32 @@ class RAGService:
             # On prend un sur-ensemble (3 * k candidats) pour permettre la réorganisation hybride
             candidate_k = min(max(k * 3, 10), max(collection.count(), 1))
 
-            dense_results = None
+            dense_map: dict[str, RetrievedChunk] = {}
             if where_clause:
                 try:
-                    dense_results = collection.query(
+                    filtered_results = collection.query(
                         query_embeddings=[query_embedding],
                         n_results=candidate_k,
                         where=where_clause,
                         include=["documents", "metadatas", "distances"],
                     )
+                    for chunk in self._to_chunks(filtered_results):
+                        dense_map[chunk.chunk_id] = chunk
                 except Exception as exc:
                     logger.debug(
                         "Recherche filtrée avec where=%s infructueuse : %s", where_clause, exc
                     )
 
-            # Fallback sans filtre si aucun résultat ou pas de filtre
-            if not dense_results or not (dense_results.get("ids") or [[]])[0]:
-                dense_results = collection.query(
+            # Compléter avec la recherche globale si le filtre exact retourne peu de candidats
+            # (ex. "GC3 HYD" ou "TDIA 1" vs filtre "GC3")
+            if len(dense_map) < candidate_k:
+                global_results = collection.query(
                     query_embeddings=[query_embedding],
                     n_results=candidate_k,
                     include=["documents", "metadatas", "distances"],
                 )
-
-            dense_chunks = self._to_chunks(dense_results)
-            dense_map: dict[str, RetrievedChunk] = {c.chunk_id: c for c in dense_chunks}
+                for chunk in self._to_chunks(global_results):
+                    dense_map.setdefault(chunk.chunk_id, chunk)
 
             # 2. Recherche Lexicale BM25
             self._ensure_bm25_index(collection)
@@ -524,10 +526,6 @@ class RAGService:
             date_str = str(date_val).strip() if date_val else None
             cid = str(metadata.get("chunk_id") or chunk_id)
             raw_url = str(metadata.get("source_url") or metadata.get("url") or "").strip()
-            if not raw_url:
-                m_match = re.match(r"^notice_(\d+)", cid)
-                if m_match:
-                    raw_url = f"https://ensah.ma/apps/eservices/internal/members/common/newsDetails.php?idNews={m_match.group(1)}"
 
             chunks.append(
                 RetrievedChunk(
