@@ -28,9 +28,16 @@ router = APIRouter()
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
+_cached_rag_pair: tuple[Settings, RAGService] | None = None
+
 
 def get_rag_service(settings: SettingsDep) -> RAGService:
-    return RAGService(settings=settings)
+    global _cached_rag_pair
+    if _cached_rag_pair is not None and _cached_rag_pair[0] is settings:
+        return _cached_rag_pair[1]
+    service = RAGService(settings=settings)
+    _cached_rag_pair = (settings, service)
+    return service
 
 
 RAGDep = Annotated[RAGService, Depends(get_rag_service)]

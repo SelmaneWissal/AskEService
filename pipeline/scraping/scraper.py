@@ -246,6 +246,95 @@ def extract_news_details(
     return details
 
 
+def _extract_notif_id(detail_url: str | None) -> str | None:
+    """Extrait l'identifiant idNotif depuis une URL notificationDetails.php."""
+    if not detail_url:
+        return None
+    params = parse_qs(urlparse(detail_url).query)
+    return params.get("idNotif", [None])[0]
+
+
+def _load_checkpoint(
+    checkpoint_path: Path,
+    lake: Any,
+    existing_catalog: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Charge le checkpoint depuis MinIO ou le disque local, avec amorçage depuis le catalogue."""
+    checkpoint: dict[str, Any] | None = None
+    try:
+        checkpoint = lake.get_json(lake.bucket_raw, "checkpoint.json")
+    except Exception:
+        checkpoint = None
+
+    if not isinstance(checkpoint, dict) and checkpoint_path.exists():
+        try:
+            checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            checkpoint = None
+
+    if isinstance(checkpoint, dict):
+        return checkpoint
+
+    # Amorçage automatique si un catalogue existe déjà sans checkpoint.json
+    known_notif_ids = sorted(
+        {
+            str(notif_id)
+            for item in existing_catalog
+            if (notif_id := item.get("id_notif") or _extract_notif_id(item.get("detail_url")))
+        }
+    )
+    known_news_ids = sorted(
+        {str(item["id_news"]) for item in existing_catalog if item.get("id_news")}
+    )
+    if not known_notif_ids and not known_news_ids:
+        return {}
+
+    return {
+        "known_notif_ids": known_notif_ids,
+        "known_news_ids": known_news_ids,
+        "bootstrapped_from_catalog": True,
+    }
+
+
+def _save_checkpoint(
+    checkpoint_path: Path,
+    lake: Any,
+    merged_catalog: list[dict[str, Any]],
+    known_notif_ids: set[str],
+    known_news_ids: set[str],
+) -> None:
+    """Persiste le checkpoint incrémental localement et dans MinIO."""
+    last_notif = next(
+        (
+            item.get("id_notif") or _extract_notif_id(item.get("detail_url"))
+            for item in merged_catalog
+            if item.get("id_notif") or _extract_notif_id(item.get("detail_url"))
+        ),
+        None,
+    )
+    last_news = next(
+        (item.get("id_news") for item in merged_catalog if item.get("id_news")),
+        None,
+    )
+    payload = {
+        "updated_at": datetime.now(UTC).isoformat(),
+        "last_id_notif": last_notif,
+        "last_id_news": last_news,
+        "known_notif_ids": sorted(known_notif_ids),
+        "known_news_ids": sorted(known_news_ids),
+        "total_catalog_items": len(merged_catalog),
+    }
+    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    checkpoint_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    try:
+        lake.put_json(lake.bucket_raw, "checkpoint.json", payload)
+    except Exception as exc:
+        logger.warning("Impossible de sauvegarder checkpoint.json dans MinIO : %s", exc)
+
+
 def parse_page_notifications(
     html: str,
     base_url: str,
@@ -254,11 +343,13 @@ def parse_page_notifications(
     raw_html_dir: Path,
     raw_pdf_dir: Path,
     known_news_ids: set[str] | None = None,
+    known_notif_ids: set[str] | None = None,
     delay_seconds: float = 0.8,
 ) -> tuple[list[dict[str, Any]], int]:
     """
     Extrait les notifications d'une page HTML du tableau #tableAffichage.
-    Vérifie les idNews déjà présents dans MinIO pour ne traiter que les nouveautés.
+    Vérifie d'abord les idNotif du checkpoint puis les idNews présents dans MinIO
+    pour ignorer les anciens avis sans requête inutile.
     Renvoie la liste des notifications et le nombre de nouveaux avis découverts.
     """
     soup = BeautifulSoup(html, "html.parser")
@@ -271,6 +362,7 @@ def parse_page_notifications(
     notifications = []
     new_items_count = 0
     known_ids = known_news_ids or set()
+    known_notifs = known_notif_ids or set()
 
     for row in rows[1:]:
         tds = row.find_all("td")
@@ -290,6 +382,7 @@ def parse_page_notifications(
         date = tds[2].get_text(strip=True)
         action_a = tds[3].find("a", href=True)
         detail_url = urljoin(base_url, action_a["href"]) if action_a else None
+        notif_id = _extract_notif_id(detail_url)
 
         item: dict[str, Any] = {
             "page": page_number,
@@ -298,6 +391,7 @@ def parse_page_notifications(
             "date": date,
             "status": status,
             "detail_url": detail_url,
+            "id_notif": notif_id,
             "news_url": None,
             "id_news": None,
             "author": "",
@@ -305,6 +399,12 @@ def parse_page_notifications(
             "attached_pdfs": [],
             "is_new": True,
         }
+
+        if notif_id and notif_id in known_notifs:
+            logger.info("Notification #%s déjà dans le checkpoint -> ignorée.", notif_id)
+            item["is_new"] = False
+            notifications.append(item)
+            continue
 
         # Exploration du détail de la notification pour trouver le lien de la news
         if detail_url and session:
@@ -418,14 +518,25 @@ def scrape(settings: PipelineSettings | None = None, max_pages: int | None = Non
 
     lake = MinIODataLake(settings)
     lake.ensure_buckets()
-    known_news_ids = lake.get_known_news_ids()
+
+    checkpoint_path = settings.data_dir / "checkpoint.json"
+    existing_catalog = lake.get_json(lake.bucket_raw, "metadata_corpus_20pages.json") or []
+    checkpoint = _load_checkpoint(checkpoint_path, lake, existing_catalog)
+
+    known_news_ids = lake.get_known_news_ids() | {
+        str(x) for x in checkpoint.get("known_news_ids", []) if x
+    }
+    known_notif_ids = {str(x) for x in checkpoint.get("known_notif_ids", []) if x}
+    has_checkpoint = bool(known_notif_ids or known_news_ids or existing_catalog)
+
     logger.info(
-        "Détection MinIO : %d actualités déjà archivées dans s3://%s. Mode incrémental activé.",
+        "Détection checkpoint : %d notification(s) et %d actualité(s) déjà archivées (%s).",
+        len(known_notif_ids),
         len(known_news_ids),
-        lake.bucket_raw,
+        "mode incrémental avec arrêt anticipé" if has_checkpoint else "lancement initial 20 pages",
     )
 
-    logger.info("Début du scraping de %d pages de notifications ENSAH...", max_pages)
+    logger.info("Début du scraping (max %d pages) de notifications ENSAH...", max_pages)
 
     all_notifications: list[dict[str, Any]] = []
     total_new_discovered = 0
@@ -472,17 +583,31 @@ def scrape(settings: PipelineSettings | None = None, max_pages: int | None = Non
                 raw_html_dir=raw_html_dir,
                 raw_pdf_dir=raw_pdf_dir,
                 known_news_ids=known_news_ids,
+                known_notif_ids=known_notif_ids,
                 delay_seconds=settings.delay_seconds,
             )
             total_new_discovered += new_count
             logger.info(
-                "Page %d : %d avis analysés (%d nouveaux, %d déjà archivés dans MinIO).",
+                "Page %d : %d avis analysés (%d nouveaux, %d déjà archivés dans le checkpoint/MinIO).",
                 page_num,
                 len(page_notifs),
                 new_count,
                 len(page_notifs) - new_count,
             )
             all_notifications.extend(page_notifs)
+
+            for item in page_notifs:
+                if item.get("id_notif"):
+                    known_notif_ids.add(str(item["id_notif"]))
+                if item.get("id_news"):
+                    known_news_ids.add(str(item["id_news"]))
+
+            if has_checkpoint and page_notifs and new_count == 0:
+                logger.info(
+                    "Checkpoint atteint à la page %d (aucun nouvel avis) -> arrêt anticipé du scraping.",
+                    page_num,
+                )
+                break
 
     # Référencer tous les PDF téléchargés lors de cette exécution
     pdf_count = 0
@@ -493,12 +618,19 @@ def scrape(settings: PipelineSettings | None = None, max_pages: int | None = Non
                 pdf_count += 1
 
     # Fusion avec le catalogue existant dans MinIO pour conserver l'historique
-    existing_catalog = lake.get_json(lake.bucket_raw, "metadata_corpus_20pages.json") or []
-    existing_ids = {item.get("id_news") or item.get("detail_url") for item in existing_catalog}
+    existing_ids: set[str] = set()
+    for item in existing_catalog:
+        for key in ("id_news", "id_notif", "detail_url"):
+            if item.get(key):
+                existing_ids.add(str(item[key]))
+
     new_entries = [
         n
         for n in all_notifications
-        if (n.get("id_news") or n.get("detail_url")) not in existing_ids
+        if not any(
+            n.get(key) and str(n[key]) in existing_ids
+            for key in ("id_news", "id_notif", "detail_url")
+        )
     ]
     merged_catalog = new_entries + existing_catalog
 
@@ -517,6 +649,15 @@ def scrape(settings: PipelineSettings | None = None, max_pages: int | None = Non
         encoding="utf-8",
     )
     saved_files.append(str(clean_json_path))
+
+    _save_checkpoint(
+        checkpoint_path=checkpoint_path,
+        lake=lake,
+        merged_catalog=merged_catalog,
+        known_notif_ids=known_notif_ids,
+        known_news_ids=known_news_ids,
+    )
+    saved_files.append(str(checkpoint_path))
 
     logger.info(
         "Bilan du scraping incrémental : %d nouveaux avis traités, %d nouveaux PDF téléchargés.",

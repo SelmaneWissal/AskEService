@@ -26,6 +26,7 @@ htmlcov/
 # Données locales (Data Lake et index vectoriel)
 *.sqlite3
 data/*.sqlite3
+data/checkpoint.json
 data/raw/*
 !data/raw/.gitkeep
 data/clean/*

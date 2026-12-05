@@ -177,3 +177,106 @@ def test_scrape_skips_internal_page_without_credentials(
 
     assert fetched_urls == [PUBLIC_URL]
     assert len(saved) == 1
+
+
+class _FakeMinIOLake:
+    def __init__(self, settings=None) -> None:
+        self.bucket_raw = "askeservice-raw"
+        self.storage: dict[str, object] = {}
+
+    def ensure_buckets(self) -> None:
+        return None
+
+    def get_known_news_ids(self) -> set[str]:
+        return set()
+
+    def get_json(self, bucket: str, key: str):
+        return self.storage.get(key)
+
+    def put_json(self, bucket: str, key: str, data) -> bool:
+        self.storage[key] = data
+        return True
+
+    def upload_file(self, bucket: str, key: str, file_path: Path) -> bool:
+        return True
+
+
+def _notif_table_html(items: list[tuple[str, str]]) -> str:
+    rows = "".join(
+        f"<tr><td>Admin</td><td><span class='font-weight-bold'>{title}</span></td>"
+        f"<td>2026-12-05</td><td><a href='notificationDetails.php?idNotif={nid}'>Voir</a></td></tr>"
+        for nid, title in items
+    )
+    return f"<html><body><table id='tableAffichage'><tr><th>Exp</th><th>Titre</th><th>Date</th><th>Action</th></tr>{rows}</table></body></html>"
+
+
+def test_scrape_creates_checkpoint_and_stops_early_on_incremental_run(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    fake_lake = _FakeMinIOLake()
+    monkeypatch.setattr("pipeline.storage.minio_client.MinIODataLake", lambda s: fake_lake)
+    monkeypatch.setattr("pipeline.scraping.scraper.time.sleep", lambda seconds: None)
+
+    pages = {
+        "page=1": _notif_table_html([("101", "Avis 101"), ("100", "Avis 100")]),
+        "page=2": _notif_table_html([("99", "Avis 99")]),
+        "idNotif=101": "<html><body><div class='container-fluid'><a href='newsDetails.php?idNews=501'>Détail</a></div></body></html>",
+        "idNotif=100": "<html><body><div class='container-fluid'><a href='newsDetails.php?idNews=500'>Détail</a></div></body></html>",
+        "idNotif=99": "<html><body><div class='container-fluid'><a href='newsDetails.php?idNews=499'>Détail</a></div></body></html>",
+        "idNews=501": "<html><body><div class='container-fluid'>Contenu 501</div></body></html>",
+        "idNews=500": "<html><body><div class='container-fluid'>Contenu 500</div></body></html>",
+        "idNews=499": "<html><body><div class='container-fluid'>Contenu 499</div></body></html>",
+    }
+
+    requested_urls: list[str] = []
+
+    class _RoutingSession:
+        def __init__(self) -> None:
+            self.headers: dict[str, str] = {}
+
+        def get(self, url: str, timeout: float = 15.0):
+            requested_urls.append(url)
+            for key, body in pages.items():
+                if key in url:
+                    return FakeResponse(text=body, url=url)
+            return FakeResponse(text="<html><body></body></html>", url=url)
+
+    settings = make_settings(tmp_path, delay_seconds=0.0, scrape_max_pages=2)
+    monkeypatch.setattr("pipeline.scraping.scraper.build_session", lambda s: _RoutingSession())
+    monkeypatch.setattr(
+        "pipeline.scraping.scraper.ensure_authenticated_session", lambda sess, s, **kw: True
+    )
+
+    # 1. Lancement initial : parcourt les 2 pages et crée checkpoint.json
+    scrape(settings, max_pages=2)
+    checkpoint_file = tmp_path / "checkpoint.json"
+    assert checkpoint_file.exists()
+    assert fake_lake.storage["checkpoint.json"]["known_notif_ids"] == ["100", "101", "99"]
+    assert fake_lake.storage["checkpoint.json"]["last_id_notif"] == "101"
+
+    # Simuler la persistance du catalogue dans MinIO pour le run 2
+    import json
+
+    fake_lake.storage["metadata_corpus_20pages.json"] = json.loads(
+        (tmp_path / "clean" / "notifications.json").read_text(encoding="utf-8")
+    )
+
+    # 2. Lancement incrémental : un nouvel avis 102 en page 1, puis page 2 entièrement connue -> arrêt anticipé
+    pages["page=1"] = _notif_table_html([("102", "Avis 102"), ("101", "Avis 101")])
+    pages["idNotif=102"] = (
+        "<html><body><div class='container-fluid'><a href='newsDetails.php?idNews=502'>Détail</a></div></body></html>"
+    )
+    pages["idNews=502"] = "<html><body><div class='container-fluid'>Contenu 502</div></body></html>"
+    requested_urls.clear()
+
+    scrape(settings, max_pages=5)
+
+    # Vérifie que 101 et 99 n'ont généré aucune requête détail, et que les pages 3..5 n'ont pas été appelées
+    assert any("page=1" in u for u in requested_urls)
+    assert any("page=2" in u for u in requested_urls)
+    assert not any("page=3" in u for u in requested_urls)
+    assert not any("idNotif=101" in u for u in requested_urls)
+    assert not any("idNotif=99" in u for u in requested_urls)
+    assert fake_lake.storage["checkpoint.json"]["last_id_notif"] == "102"
+    assert fake_lake.storage["checkpoint.json"]["total_catalog_items"] == 4

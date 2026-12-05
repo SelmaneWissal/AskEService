@@ -38,6 +38,7 @@ services:
       retries: 5
 
   backend:
+    image: askeservice-backend:latest
     build:
       context: ..
       dockerfile: infrastructure/docker/backend.Dockerfile
@@ -80,6 +81,7 @@ services:
       start_period: 20s
 
   frontend:
+    image: askeservice-frontend:latest
     build:
       context: ..
       dockerfile: infrastructure/docker/frontend.Dockerfile
@@ -123,6 +125,7 @@ services:
       - prometheus
 
   airflow:
+    image: askeservice-airflow:latest
     profiles: ["pipeline"]
     build:
       context: ..

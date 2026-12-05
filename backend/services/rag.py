@@ -72,6 +72,7 @@ def _is_spanish(text: str) -> bool:
 
 
 _SEMANTIC_ANCHORS_CACHE: dict[str, dict[str, Any]] = {}
+_EMBEDDER_CACHE: dict[str, Any] = {}
 
 
 def _get_semantic_anchors(embedder: Any) -> dict[str, Any]:
@@ -342,6 +343,10 @@ class RAGService:
 
     def _get_embedder(self):
         if self._embedder is None:
+            cached = _EMBEDDER_CACHE.get(self.settings.embedding_model)
+            if cached is not None:
+                self._embedder = cached
+                return self._embedder
             try:
                 from sentence_transformers import SentenceTransformer
             except ImportError as exc:
@@ -349,6 +354,7 @@ class RAGService:
                     "sentence-transformers n'est pas installé : pip install -r requirements/rag.txt"
                 ) from exc
             self._embedder = SentenceTransformer(self.settings.embedding_model)
+            _EMBEDDER_CACHE[self.settings.embedding_model] = self._embedder
         return self._embedder
 
     def _ensure_bm25_index(self, collection) -> None:
