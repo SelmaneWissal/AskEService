@@ -1,53 +1,29 @@
 # AskEService
 
-Assistant conversationnel pour les e-services : collecte automatisée de pages, nettoyage,
-découpage, indexation vectorielle et réponses en langage naturel avec citation des sources.
+Assistant conversationnel **Cloud-Native & RAG Hybride** pour le portail **ENSAH e-Service** : collecte incrémentale automatisée, Data Lake Médaillon, lecture intelligente de PDF natifs et scannés (PyMuPDF + Gemini VLM), recherche hybride multilingue et réponses sourcées sans hallucination.
 
-Projet Cloud / DevOps / MLOps — sujet n°1 « Leveraging LLMs in cloud ».
+Projet Cloud / DataOps / LLMOps — Sujet n°1 *« Leveraging LLMs in Cloud »* (ENSA Al-Hoceima — ID3, 2026/2027).
 
-## Statut du milestone 1 (semaine 1)
+## État du projet (Livré & Validé)
 
-- [x] Branche `milestone-1` et structure du dépôt
-- [x] Squelettes FastAPI, Next.js et DAG Airflow
-- [x] API LLM choisie : Gemini (clé personnelle par membre)
-- [x] Ruff, pre-commit et CI GitHub Actions
-- [x] Choix de l'e-service cible : ENSAH e-Services
-- [x] Vérification du `robots.txt` : aucune directive `Disallow`
-- [x] Corpus de test initial : `docs/evaluation.md`
-- [x] Accès authentifié e-Services préparé (identifiants locaux uniquement)
+L’ensemble des 5 jalons du projet est **terminé, testé et intégré sur `main`** :
 
-## Statut du milestone 2 (semaine 2)
-
-- [x] Scraping des notifications e-Services (20+ pages, 185 avis collectés, 59 PDF joints, incrémental MinIO)
-- [x] Data Lake MinIO : `askeservice-raw`, `askeservice-clean`, `askeservice-chunks`
-- [x] Nettoyage et structuration LLM par lots (catégorie, filière, professeur, dates, module, échéance)
-- [x] Persistance PostgreSQL `structured_notices` avec synchronisation MinIO et garantie d'idempotence
-- [x] DAG Airflow `scrape_pages → init_database → clean_pages → chunk_text → embed_and_index`
-
-## Statut du milestone 3 (semaine 3)
-
-- [x] Routage Intelligent VLM pour les PDF (`pipeline/transform/vlm_extractor.py`) :
-  - Voie rapide PyMuPDF pour les pages avec texte natif (0 appel API, instantané)
-  - Voie VLM Gemini (`gemini-3.5-flash`) avec transmission du document PDF complet (`application/pdf`) en un seul appel pour les scans et tableaux complexes
-- [x] Découpage de tableaux Markdown avec préservation systématique des en-têtes et séparateurs (`chunk_markdown_table`)
-- [x] Découpage complet du corpus : 293 fiches traitées, 340 chunks enrichis générés dans MinIO `askeservice-chunks`
-- [x] Embeddings multilingues Sentence Transformers (`paraphrase-multilingual-MiniLM-L12-v2`)
-- [x] Indexation ChromaDB : index vectoriel complet de 340 chunks (`data/index/chroma`)
-- [x] Moteur de Recherche Hybride (`backend/services/rag.py`) : Dense (ChromaDB cosine) + Lexical (BM25 exact match) + Filtrage par métadonnées (`target_field`, filières, dates)
-- [x] Validation de bout en bout de l'assistant RAG (FastAPI + Next.js) avec citation exacte des URLs sources officielles ENSAH
-
-## Statut du milestone 4 — Déploiement Cloud (Semaine 4)
-
-- [x] Choix technologique validé (ADR-003) : **Azure Container Apps (ACA)** avec abonnement *Azure for Students*
-- [x] Région de déploiement testée et validée : **Spain Central** (plus faible latence vers le Maroc)
-- [x] Méthode de déploiement retenue : Azure CLI en ligne de commande (contournant l'erreur `ExpressAzureMonitorLogDestNotSupported` du portail)
-- [x] Registre d'images externe : GitHub Container Registry (`ghcr.io`)
-- [x] Architecture Cloud Inférence : Frontend Next.js public HTTPS + Backend FastAPI interne avec index ChromaDB en lecture seule (scaling à 0 = 0,00 $ de consommation)
-- [x] Image backend de production : `pipeline/`, modèle d'embeddings pré-téléchargé et index embarqué ou restauré depuis une archive privée
-- [x] Script de déploiement reproductible `infrastructure/azure/deploy.ps1` et smoke test `infrastructure/azure/smoke-test.ps1`
-- [x] Workflow CD manuel `.github/workflows/cd.yml` (publication `ghcr.io` + déploiement ACA)
-- [x] Documentation de déploiement, coûts, logs et rollback dans `docs/deployment.md`
-- [ ] **À faire (responsabilité binôme / manuel Azure)** : déploiement Azure effectif avec les identifiants du binôme dans **Spain Central**, puis vérification de l’URL publique HTTPS du frontend (`infrastructure/azure/smoke-test.ps1 -BaseUrl "https://<frontend>.spaincentral.azurecontainerapps.io"` : `/api/v1/health`, `chroma_index_exists`, `ask` avec sources) et preuve/URL à conserver.
+- **Pipeline DataOps incrémental (Apache Airflow `@weekly`) :**
+  - Scraping authentifié avec `checkpoint.json` et arrêt anticipé (*early-stop*) après le bootstrap initial de 20 pages.
+  - **Data Lake MinIO S3 (Architecture Médaillon) :** `askeservice-raw` (Bronze) → `askeservice-clean` (Silver) → `askeservice-chunks` (Gold).
+  - **PostgreSQL 16 :** `210` avis structurés dans `structured_notices` (avec structuration LLM par lots et fallback heuristique) + table `user_feedbacks`.
+  - **Routage intelligent PDF (`pipeline/transform/vlm_extractor.py`) :** extraction locale rapide via **PyMuPDF** pour le texte natif, et bascule automatique vers **Gemini Vision (VLM)** pour les pages scannées (`< 40 car./page`).
+  - **Découpage & Indexation incrémentale :** `chunk_markdown_table` avec préservation des en-têtes et indexation ChromaDB par empreinte `content_hash` SHA-256 (**269 chunks dédupliqués**, embeddings `paraphrase-multilingual-MiniLM-L12-v2`).
+- **Moteur RAG Hybride & Garde-fous (`backend/services/rag.py`, `prompt.py`, `llm.py`) :**
+  - **Recherche hybride :** Dense (ChromaDB cosinus) + Lexical (`BM25Okapi`) + filtrage par filière avec complément global automatique (ex. `GC3` / `GC3 HYD`).
+  - **Optimisations d’inférence :** cache mémoire singleton pour `RAGService` et l’encodeur (`~12 ms` sur le routage social), `thinking_budget=0` et `max_output_tokens=2048` sur `gemini-3.5-flash`.
+  - **Fiabilité :** routage d’intention multilingue (FR / AR / Darija / ES), condensation multi-tour (`condense_query`), **Strict Grounding** (refus honnête hors corpus + liens officiels `ensah.ma`) et **Temporal Awareness** (avertissement sur les dates passées).
+- **Interface Web & API :** Frontend **Next.js 16** (FR/AR/EN + RTL, proxy BFF `/api/v1/*`, feedback 👍/👎 commenté) et Backend **FastAPI** documenté (`/docs`).
+- **CI/CD, Cloud Azure & LLMOps :**
+  - **65 tests automatisés** (`27` backend + `38` pipeline), `ruff`, `pnpm typecheck/build` et `docker buildx` verts sur GitHub Actions.
+  - **Évaluation RAG :** **Recall@5 = 100 %** (`13/13` sur `LEGACY_QUESTIONS` et `14/14` sur `ENSAH_NOTICES_BENCHMARK`).
+  - **Déploiement Cloud validé sur Microsoft Azure Container Apps** (*Spain Central*, stratégie FinOps : **0,00 \$** consommé sur les crédits étudiants).
+  - **Observabilité temps réel :** métriques **Prometheus** (`/metrics`), tableau de bord **Grafana** (latences p95, RPS, taux de sources, journal des feedbacks) et logs JSON avec `X-Request-ID`.
 
 ## Architecture
 
@@ -212,21 +188,35 @@ pnpm dev
 Sans index ChromaDB, l'API répond « Information non trouvée dans les sources
 disponibles. ». Construire l'index avec `chunk_all()` puis `embed_and_index()`.
 
-## Docker
+## Docker (Stack complète en local)
 
 ```powershell
 Copy-Item .env.example .env
-docker compose -f infrastructure/docker-compose.yml up --build
+# Renseigner GEMINI_API_KEY dans .env, puis lancer les 6 services applicatifs & monitoring :
+docker compose -f infrastructure/docker-compose.yml up -d
 ```
 
-Avec Airflow (profil `pipeline`) :
+Avec l'orchestrateur Airflow (profil `pipeline`, 7 services au total) :
 
 ```powershell
-docker compose -f infrastructure/docker-compose.yml --profile pipeline up --build
+docker compose -f infrastructure/docker-compose.yml --profile pipeline up -d
 ```
 
-Le frontend Next.js est alors accessible sur http://localhost:3000 ; Airflow sur
-http://localhost:8080 et le mot de passe admin est généré dans les logs du conteneur.
+*(Ajouter `--build` uniquement après une modification des dépendances ou des Dockerfiles.)*
+
+Interfaces locales disponibles :
+- **Chatbot (Next.js) :** http://localhost:3000
+- **API Swagger (FastAPI) :** http://localhost:8000/docs
+- **Airflow :** http://localhost:8080 (`admin` / `admin`)
+- **MinIO Console :** http://localhost:9001 (`minioadmin` / `minioadmin`)
+- **Grafana :** http://localhost:3001 (`admin` / `admin`)
+- **Prometheus :** http://localhost:9090
+
+Pour arrêter la stack sans supprimer les volumes de données :
+
+```powershell
+docker compose -f infrastructure/docker-compose.yml --profile pipeline down
+```
 
 ## Monitoring et Observabilité
 
@@ -242,13 +232,13 @@ Détails complets et requêtes KQL dans [docs/monitoring.md](docs/monitoring.md)
 
 ## Déploiement Cloud (Azure Container Apps)
 
-L'application d'inférence (FastAPI, Next.js, ChromaDB) est préparée pour **Azure Container Apps (ACA)** avec l'abonnement *Azure for Students* (région **Spain Central**) :
+L'application d'inférence (FastAPI, Next.js, ChromaDB) a été déployée et validée en production sur **Azure Container Apps (ACA)** avec l'abonnement *Azure for Students* dans la région **Spain Central** (`rg-askeservice`) :
 
-- **Frontend** : Container App Next.js avec Ingress public HTTPS (port 3000).
-- **Backend** : Container App FastAPI avec Ingress interne sécurisé, pipeline embarqué, modèle multilingue Sentence Transformers pré-téléchargé et index ChromaDB en lecture seule. Le frontend Next.js proxifie les appels `/api/v1/*` côté serveur via `BACKEND_URL`, ce qui évite d'exposer le backend publiquement.
-- **Registre de conteneurs** : GitHub Container Registry (`ghcr.io`), gratuit et accessible publiquement sans nécessiter d'Azure Container Registry (ACR).
-- **Secrets** : `GEMINI_API_KEY` et l'URL privée de l'archive d'index via les secrets Azure Container Apps.
-- **Coût** : Couvert par le quota gratuit mensuel d'ACA (180 000 vCPU-secondes gratuites, scaling à 0 en inactivité = 0,00 $ de facturation).
+- **Frontend (`askeservice-frontend`) :** Container App Next.js 16 avec Ingress public HTTPS (port `3000`, 0.5 vCPU / 1.0 GiB) et proxy `/api/v1/*` vers le backend.
+- **Backend (`askeservice-backend`) :** Container App FastAPI (port `8000`, 1.0 vCPU / 2.0 GiB) avec modèle multilingue pré-téléchargé, index ChromaDB embarqué en lecture seule, documentation OpenAPI (`/docs`) et restriction CORS vers le frontend.
+- **Registres supportés :** Azure Container Registry (`acr`) ou GitHub Container Registry (`ghcr.io`).
+- **Secrets :** `GEMINI_API_KEY` (et l'URL d'archive d'index le cas échéant) injectés via `secretref` Azure Container Apps.
+- **Stratégie FinOps :** Suppression propre du groupe de ressources (`az group delete --name rg-askeservice`) hors périodes de démonstration → **0,00 \$ consommé** sur les 100 \$ de crédits étudiants.
 
 L'index contient des données e-Services et n'est jamais commité : soit il est embarqué dans
 l'image lors d'un déploiement local, soit il est restauré au démarrage depuis une archive
@@ -381,9 +371,7 @@ GitHub Actions exécute le lint, le formatage et les tests sur `main` et les bra
 
 ## Équipe
 
-- Membre A — Data Engineering et infrastructure : scraping, Data Lake, Airflow,
-  Docker, déploiement, logs, CI/CD.
-- Membre B — NLP/RAG, API et interface : découpage, embeddings, ChromaDB, prompt,
-  évaluation, FastAPI, Next.js, affichage des sources.
+- **Khallou Yousra** & **Selmane Wissal** — Filière **Ingénierie des Données 3 (ID3)**, ENSA Al-Hoceima (2026/2027)
+- **Encadrante :** **Pr. Hayat Routaib** — Module *Virtualisation & Cloud Computing*
 
 Voir `CONTRIBUTING.md` pour les règles Git et les conventions de commits.
